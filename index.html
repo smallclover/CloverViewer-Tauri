@@ -398,6 +398,23 @@
             <section class="settings-group" data-settings-section="capture">
               <span class="settings-group-title" data-i18n="settings.group.capture">截图行为</span>
               <div class="settings-card">
+                <div class="setting-row screenshot-save-setting">
+                  <div class="setting-text">
+                    <span data-i18n="settings.screenshotDirectory">截图保存位置</span>
+                    <span class="setting-desc" data-i18n="settings.screenshotDirectoryHint">普通截图和滚动截图共用；快速保存自动避开重名文件。</span>
+                    <span class="screenshot-save-location">
+                      <span class="setting-desc screenshot-save-path" id="screenshot-save-directory" aria-live="polite" tabindex="0">
+                        <span id="screenshot-save-path-start"></span><span id="screenshot-save-path-end"></span>
+                      </span>
+                      <span class="screenshot-save-default" id="screenshot-save-default" data-i18n="settings.screenshotDirectoryDefault">默认桌面</span>
+                    </span>
+                  </div>
+                  <div class="cache-action-row">
+                    <button class="mini-btn" id="copy-screenshot-directory" data-i18n="settings.copyDirectory">复制路径</button>
+                    <button class="mini-btn" id="choose-screenshot-directory" data-i18n="settings.chooseDirectory">选择文件夹</button>
+                    <button class="mini-btn" id="reset-screenshot-directory" data-i18n="settings.resetDirectory">恢复默认</button>
+                  </div>
+                </div>
                 <div class="setting-row">
                   <div class="setting-text">
                     <label for="set-magnifier" data-i18n="settings.magnifier">截图放大镜</label>

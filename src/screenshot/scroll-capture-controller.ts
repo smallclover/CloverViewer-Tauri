@@ -117,7 +117,7 @@ export function createScrollCaptureController(options: ScrollCaptureControllerOp
       selection && selection.h >= RECOMMENDED_SELECTION_HEIGHT ? " ok" : " warn"
     }`;
     panel.hint.textContent = state.error
-      ? t("shot.scrollFailed", { msg: state.error })
+      ? t("shot.scrollFailed", { msg: t(state.error) })
       : tooShort || shortCaution
         ? selectionHint()
         : panel.manual.checked
@@ -171,9 +171,11 @@ export function createScrollCaptureController(options: ScrollCaptureControllerOp
             ? t("shot.scrollStatusMatched")
             : t("shot.scrollStatusCapturing");
       hud.status.className = `sh-status${lowConfidence ? " warn" : ""}`;
-      const detail =
-        progress?.message ||
-        (waiting ? t("shot.scrollStageWaiting") : stage || t("shot.scrollMessageCapturing"));
+      const detail = progress?.message
+        ? t(progress.message.key, progress.message.args)
+        : waiting
+          ? t("shot.scrollStageWaiting")
+          : stage || t("shot.scrollMessageCapturing");
       hud.detail.textContent = detail;
       hud.detail.className = `sh-detail${detail ? " on" : ""}${lowConfidence ? " warn" : ""}`;
       const verifiedPreview = progress?.verified_preview ?? progress?.preview;
@@ -238,7 +240,7 @@ export function createScrollCaptureController(options: ScrollCaptureControllerOp
           : t("shot.scrollElapsed", { time: formatElapsed(state.elapsedMs) });
       hud.status.textContent = state.actionError;
       hud.status.className = `sh-status${state.actionError ? " err" : ""}`;
-      hud.detail.textContent = state.actionError || result.message || "";
+      hud.detail.textContent = state.actionError || (result.message ? t(result.message) : "");
       hud.detail.className = `sh-detail${state.actionError || result.message ? " on" : ""}${result.confidence === "high" && !state.actionError ? "" : " warn"}`;
       hud.escStop.classList.remove("on");
       const hasPreview = !!state.progress?.preview;
@@ -316,9 +318,10 @@ export function createScrollCaptureController(options: ScrollCaptureControllerOp
         options.showNotice(t("shot.scrollCopied"));
         return;
       }
-      if (action === "save")
+      if (action === "save") {
         options.showNotice(path ? t("shot.savedTo", { path }) : t("shot.scrollSaved"));
-      await options.closeScreenshot();
+        await options.closeScreenshot();
+      }
     } catch (error) {
       if (session.state.phase !== "done" || session.state.result !== result) return;
       session.state.actionError = t(
@@ -327,7 +330,7 @@ export function createScrollCaptureController(options: ScrollCaptureControllerOp
           : action === "save"
             ? "shot.scrollSaveFailed"
             : "shot.scrollCopyFailed",
-        { msg: String(error) },
+        { msg: t(String(error)) },
       );
       options.showNotice(session.state.actionError, true);
       syncUi();

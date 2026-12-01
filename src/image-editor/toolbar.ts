@@ -30,6 +30,9 @@ const TOOLS: [EditorTool, string][] = [
   ["pen", "shot.pen"],
   ["mosaic", "shot.mosaic"],
   ["text", "shot.text"],
+  ["number", "shot.number"],
+  ["highlight", "shot.highlight"],
+  ["redact", "shot.redact"],
 ];
 
 /** 底部编辑工具岛及其上下文控件；图片状态仍由控制器持有。 */
@@ -148,7 +151,8 @@ export function createEditorToolbar(options: ToolbarOptions) {
   width.addEventListener("change", () => {
     sizes[sizeKind(activeTool)] = Number(width.value);
   });
-  const widthCaption = field(annotation, "shot.width", width).caption;
+  const widthField = field(annotation, "shot.width", width);
+  const widthCaption = widthField.caption;
   context.append(contextIntro, cropping, selection, annotation);
   element.append(dock);
 
@@ -246,13 +250,19 @@ export function createEditorToolbar(options: ToolbarOptions) {
     const name = document.createElement("span");
     name.textContent = options.translate(key);
     contextName.append(name);
-    const hintKey = activeTool === "crop" ? "editor.cropHint" : "editor.selectHint";
+    const hintKey =
+      activeTool === "number"
+        ? "shot.numberHint"
+        : activeTool === "crop"
+          ? "editor.cropHint"
+          : "editor.selectHint";
     labels.set(hint, hintKey);
     hint.textContent = options.translate(hintKey);
-    hint.hidden = activeTool !== "select" && activeTool !== "crop";
+    hint.hidden = activeTool !== "select" && activeTool !== "crop" && activeTool !== "number";
     cropping.hidden = activeTool !== "crop";
     annotation.hidden = activeTool === "select" || activeTool === "crop";
     colorField.hidden = activeTool === "mosaic";
+    widthField.label.hidden = activeTool === "highlight" || activeTool === "redact";
     const kind = sizeKind(activeTool);
     const widthKey = SIZE_LABELS[kind];
     labels.set(widthCaption, widthKey);

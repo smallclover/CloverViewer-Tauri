@@ -116,6 +116,34 @@ impl SessionOptions {
     }
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct ScrollNotice {
+    pub key: String,
+    #[serde(skip_serializing_if = "serde_json::Value::is_null")]
+    pub args: serde_json::Value,
+}
+
+impl ScrollNotice {
+    pub fn new(key: &str, args: serde_json::Value) -> Self {
+        Self {
+            key: key.into(),
+            args,
+        }
+    }
+
+    pub fn matched(shift: u32, support: f32) -> Self {
+        Self::new(
+            "shot.scrollShift",
+            serde_json::json!({ "shift": shift, "percent": (support * 100.0).round() as u32 }),
+        )
+    }
+}
+impl From<&str> for ScrollNotice {
+    fn from(key: &str) -> Self {
+        Self::new(key, serde_json::Value::Null)
+    }
+}
+
 /// 进度事件负载（`scroll-capture-progress`）
 #[derive(Debug, Clone, Serialize)]
 pub struct ScrollCaptureProgress {
@@ -126,7 +154,7 @@ pub struct ScrollCaptureProgress {
     pub width: u32,
     pub height: u32,
     pub method: Option<String>,
-    pub message: Option<String>,
+    pub message: Option<ScrollNotice>,
     /// true = 覆盖窗已临时 click-through（SendInput 注入需要），此时 HUD 的按钮点不到，
     /// 前端应提示「Enter 完成并预览，Esc 取消」
     pub input_passthrough: bool,

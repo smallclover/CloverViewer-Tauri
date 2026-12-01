@@ -8,8 +8,10 @@ use imageproc::{
     contours::{find_contours, BorderType},
     geometry::min_area_rect,
 };
-use ort::{session::Session, value::Tensor};
-use std::path::Path;
+use ort::{environment::Environment, session::Session, value::Tensor};
+use std::{path::Path, sync::OnceLock};
+
+static ENVIRONMENT: OnceLock<Result<Environment, String>> = OnceLock::new();
 
 type Point = (f32, f32);
 #[derive(Clone, Debug)]
@@ -30,25 +32,32 @@ fn distance(a: Point, b: Point) -> f32 {
     ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt()
 }
 
-fn session(path: &Path) -> Result<Session, String> {
-    Session::builder()
-        .and_then(|b| b.with_intra_threads(2))
-        .and_then(|b| b.commit_from_file(path))
-        .map_err(|e| e.to_string())
+fn session(environment: &Environment, path: &Path) -> ort::Result<Session> {
+    Session::builder(environment)?
+        .with_intra_threads(2)?
+        .commit_from_file(path)
 }
 
 pub fn recognize(img: DynamicImage, directory: &Path) -> Result<OcrDocument, String> {
     super::assets::verify(directory)?;
-    ort::init_from(directory.join("onnxruntime.dll").to_string_lossy())
-        .commit()
-        .map_err(|e| e.to_string())?;
-    let mut detector = session(&directory.join("det.onnx"))?;
-    let mut recognizer = session(&directory.join("rec.onnx"))?;
+    let environment = ENVIRONMENT
+        .get_or_init(|| {
+            ort::init_from(directory.join("onnxruntime.dll"))
+                .map_err(|e| e.to_string())?
+                .build()
+                .map_err(|e| e.to_string())
+        })
+        .as_ref()
+        .map_err(Clone::clone)?;
+    let mut detector =
+        session(environment, &directory.join("det.onnx")).map_err(|e| e.to_string())?;
+    let mut recognizer =
+        session(environment, &directory.join("rec.onnx")).map_err(|e| e.to_string())?;
     // The dictionary is embedded in this pinned ONNX model, including Japanese kana.
     let dictionary = recognizer
         .metadata()
-        .and_then(|m| m.custom("character"))
         .map_err(|e| e.to_string())?
+        .custom("character")
         .ok_or("OCR_MODEL_CORRUPT")?;
     let mut characters = vec![String::new()];
     characters.extend(dictionary.lines().map(String::from));

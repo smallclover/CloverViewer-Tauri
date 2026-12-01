@@ -58,50 +58,54 @@ mod format_tests {
 
 /// 扫描目录下的所有支持图片（只扫一层，不递归）
 /// 顺序为 rayon 并行收集顺序，不保证按名称排序。
-pub fn scan_directory(dir: &Path) -> Vec<ImageEntry> {
-    let Ok(read_dir) = fs::read_dir(dir) else {
-        return Vec::new();
-    };
-
-    let paths: Vec<PathBuf> = read_dir
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.is_file() && is_supported(p))
+pub fn scan_directory(dir: &Path) -> Result<Vec<ImageEntry>, String> {
+    let paths: Vec<PathBuf> = fs::read_dir(dir)
+        .map_err(|error| format!("{}: {error}", dir.display()))?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| is_supported(path))
         .collect();
-
-    paths
+    Ok(paths
         .into_par_iter()
-        .map(|path| {
-            let (width, height) = image::ImageReader::open(&path)
-                .ok()
-                .and_then(|r| r.into_dimensions().ok())
-                .unwrap_or((0, 0));
+        .filter_map(|path| inspect(&path).ok().flatten())
+        .collect())
+}
 
-            let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-            let modified = std::fs::metadata(&path)
-                .ok()
-                .and_then(|m| m.modified().ok())
-                .map(|t| {
-                    let dt: chrono_like::LocalTime = t.into();
-                    dt.to_rfc3339()
-                })
-                .unwrap_or_default();
-
-            ImageEntry {
-                name: path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or_default()
-                    .to_string(),
-                path: path.to_string_lossy().to_string(),
-                size,
-                modified,
-                width,
-                height,
-                web_supported: is_web_supported(&path),
-            }
-        })
-        .collect()
+/// A directory is a valid drag-and-drop target. A missing file is an open error.
+pub fn inspect(path: &Path) -> Result<Option<ImageEntry>, String> {
+    let metadata = fs::metadata(path).map_err(|error| format!("{}: {error}", path.display()))?;
+    if metadata.is_dir() {
+        return Ok(None);
+    }
+    if !is_supported(path) {
+        return Err(format!("Unsupported image: {}", path.display()));
+    }
+    let (width, height) = image::ImageReader::open(path)
+        .ok()
+        .and_then(|reader| reader.into_dimensions().ok())
+        .unwrap_or_default();
+    let modified = metadata
+        .modified()
+        .ok()
+        .map(|time| chrono_like::LocalTime::from(time).to_rfc3339())
+        .unwrap_or_default();
+    Ok(Some(ImageEntry {
+        name: path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned(),
+        path: path
+            .components()
+            .collect::<PathBuf>()
+            .to_string_lossy()
+            .into_owned(),
+        size: metadata.len(),
+        modified,
+        width,
+        height,
+        web_supported: is_web_supported(path),
+    }))
 }
 
 /// 轻量本地时间格式化（避免引入 chrono 依赖）

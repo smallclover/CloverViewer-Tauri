@@ -93,15 +93,60 @@ test("refresh remaps navigation history by file path when sorting changes indexe
   assert.equal(shown.at(-1),1);
 });
 
-test("native window close awaits the edit guard and has narrowly scoped destroy permission",async()=>{
-  let handler,allowed=false;
-  const handle={onCloseRequested:async fn=>{handler=fn;},onResized:async()=>{},isMaximized:async()=>false};
-  const {bindWindowChrome}=loadTs("ui/window-chrome.ts",{
-    "@tauri-apps/api/window":{getCurrentWindow:()=>handle},"../i18n":{t:key=>key},
-  },{document:{getElementById:()=>({dataset:{},addEventListener(){}}),querySelectorAll:()=>[],documentElement:{dataset:{}}}});
-  bindWindowChrome(async()=>allowed);
-  const first={preventDefault(){this.prevented=true;}};await handler(first);assert.equal(first.prevented,true);
-  allowed=true;const second={preventDefault(){this.prevented=true;}};await handler(second);assert.equal(second.prevented,undefined);
-  const permission=require("../../src-tauri/capabilities/main-close.json");
-  assert.deepEqual(permission.windows,["main"]);assert(permission.permissions.includes("core:window:allow-destroy"));
+test("the title bar close button sends a native close request", () => {
+  const clicks = new Map();
+  let closes = 0;
+  const handle = {close: () => closes++, onResized: async () => {}, isMaximized: async () => false};
+  const {bindWindowChrome} = loadTs("ui/window-chrome.ts", {
+    "@tauri-apps/api/window": {getCurrentWindow: () => handle}, "../i18n": {t: key => key},
+  }, {document: {
+    getElementById: id => ({dataset: {}, addEventListener: (type, fn) => clicks.set(id, fn)}),
+    querySelectorAll: () => [], documentElement: {dataset: {}},
+  }});
+  bindWindowChrome();
+  clicks.get("win-close")();
+  assert.equal(closes, 1);
+});
+
+test("opening a file shows it before the directory is ready and rejects stale siblings", async () => {
+  const scan = deferred(), visible = [], expanded = [];
+  const loader = createDirectoryLoader({
+    inspect: async path => ({path}),
+    load: dir => dir === "C:/" ? scan.promise : Promise.resolve([]),
+    showFile: async (dir, entry) => { visible.push([dir, entry.path]); return true; },
+    addSiblings: entries => expanded.push(entries),
+    commit() {}, onError: assert.fail,
+  });
+  assert.equal(await loader.openPath("C:/first.png"), true);
+  assert.deepEqual(visible, [["C:/","C:/first.png"]]);
+  await loader.open("D:/photos");
+  scan.resolve([{path:"C:/second.png"}]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(expanded, []);
+});
+
+test("a failed initial decode still discovers navigable sibling images", async () => {
+  const siblings = [{path: "C:/healthy.png"}];
+  const expanded = deferred();
+  const loader = createDirectoryLoader({
+    inspect: async path => ({path}),
+    load: async () => siblings,
+    showFile: async () => false,
+    addSiblings: expanded.resolve,
+    onError: assert.fail,
+  });
+  assert.equal(await loader.openPath("C:/broken.png"), false);
+  assert.deepEqual(await expanded.promise, siblings);
+});
+
+test("opening a single file keeps the grid in history without rendering it first", () => {
+  const shown = [];
+  const {createPageNavigationController} = loadTs("ui/page-navigation-controller.ts", {}, {
+    document: {getElementById: () => ({addEventListener() {}})},
+  });
+  const navigation = createPageNavigationController({showViewer: index => shown.push(index)});
+  navigation.resetViewer(0);
+  assert.deepEqual(shown, [0]);
+  navigation.back();
+  assert.deepEqual(shown, [0, null]);
 });

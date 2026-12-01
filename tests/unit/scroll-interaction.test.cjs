@@ -18,7 +18,7 @@ function shortcuts() {
     onDiscardAndClose: () => {calls.push("cancel");phase="idle";},
     onFinishScroll: () => calls.push("copy-result"), onExitScroll: () => calls.push("exit"),
     onStartScroll: () => calls.push("start"), onClose: () => calls.push("close"),
-    onExport: () => calls.push("copy-selection"), getCopyColorHotkey: () => "Alt+C",
+    onExport: action => calls.push(action === "clipboard" ? "copy-selection" : action), getCopyColorHotkey: () => "Alt+C",
     getColorPoint: () => null, onCopyColor() {}, onUndo() {}, onRedo() {}, onDelete() {},
   });
   return {calls, phase: value => {phase=value;}, editing: value => {editing=value;},
@@ -30,6 +30,20 @@ test("scroll capture Enter completes to preview; Escape cancels without keeping 
   assert.deepEqual(f.calls,["preview"]);
   f.phase("capturing");assert.equal(f.key("Escape").prevented,true);
   assert.deepEqual(f.calls,["preview","cancel"]);
+});
+
+test("save shortcuts apply only to regular selections and ignore typing, repetition and consumed keys", () => {
+  const f = shortcuts(); f.phase("idle");
+  assert.equal(f.key("s", {ctrlKey:true}).prevented, true);
+  assert.equal(f.key("S", {ctrlKey:true, shiftKey:true}).prevented, true);
+  assert.deepEqual(f.calls, ["save", "saveAs"]);
+  for (const extra of [{repeat:true}, {isComposing:true}, {defaultPrevented:true}, {altKey:true}])
+    f.key("s", {ctrlKey:true, ...extra});
+  f.editing(true); f.key("s", {ctrlKey:true}); f.editing(false);
+  for (const phase of ["armed", "capturing", "done"]) {
+    f.phase(phase); f.key("s", {ctrlKey:true}); f.key("S", {ctrlKey:true,shiftKey:true});
+  }
+  assert.deepEqual(f.calls, ["save", "saveAs"]);
 });
 
 test("holding Enter cannot copy the result after completing capture", () => {

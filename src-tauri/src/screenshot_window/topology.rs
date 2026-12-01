@@ -1,7 +1,7 @@
 //! 窗口复用以完整显示器布局为边界；相同桌面包围盒不代表相同 DPI 或屏幕组合。
 use tauri::AppHandle;
 
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Display {
     name: Option<String>,
     x: i32,
@@ -12,7 +12,7 @@ pub(super) struct Display {
     primary: bool,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Topology(Vec<Display>);
 
 impl Topology {
@@ -22,7 +22,7 @@ impl Topology {
         Self(displays)
     }
 
-    pub(super) fn read(app: &AppHandle) -> tauri::Result<Self> {
+    pub(crate) fn read(app: &AppHandle) -> tauri::Result<Self> {
         let primary = app.primary_monitor()?;
         let displays = app
             .available_monitors()?
@@ -73,6 +73,12 @@ pub(crate) struct WindowState {
     pub(super) topology: Option<Topology>,
 }
 
+impl WindowState {
+    pub(crate) fn topology_snapshot(&self) -> Option<Topology> {
+        self.topology.clone()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,6 +110,50 @@ mod tests {
         ]);
         assert_eq!(dual.bounds(), dpi_changed.bounds());
         assert_ne!(dual, dpi_changed);
+    }
+
+    #[test]
+    fn last_region_accepts_reordered_monitors_but_rejects_dpi_and_identity_changes() {
+        use crate::capture_actions::{CaptureActions, CaptureRegion};
+        let original = Topology::new(vec![
+            display("left", -1920, 1920, 1.0),
+            display("primary", 0, 1920, 1.0),
+        ]);
+        let actions = CaptureActions::default();
+        assert_eq!(
+            actions.last_for_topology(&original).unwrap_err(),
+            "capture.noLastRegion"
+        );
+        let region = CaptureRegion {
+            x: -1800,
+            y: 100,
+            width: 500,
+            height: 300,
+        };
+        actions.remember(region, original);
+        let reordered = Topology::new(vec![
+            display("primary", 0, 1920, 1.0),
+            display("left", -1920, 1920, 1.0),
+        ]);
+        assert_eq!(actions.last_for_topology(&reordered).unwrap(), region);
+        for changed in [
+            vec![
+                display("left", -1920, 1920, 1.5),
+                display("primary", 0, 1920, 1.0),
+            ],
+            vec![
+                display("replacement", -1920, 1920, 1.0),
+                display("primary", 0, 1920, 1.0),
+            ],
+            vec![display("primary", 0, 1920, 1.0)],
+        ] {
+            assert_eq!(
+                actions
+                    .last_for_topology(&Topology::new(changed))
+                    .unwrap_err(),
+                "capture.layoutChanged"
+            );
+        }
     }
 
     #[test]
@@ -150,6 +200,7 @@ mod tests {
         use crate::screenshot_capture::{ScreenData, ScreenshotData};
         let data = ScreenshotData {
             capture_id: 1,
+            initial_selection: None,
             min_x: 0,
             min_y: 0,
             total_width: 3840,

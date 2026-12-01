@@ -16,6 +16,9 @@ const canAdjust = (shape: Shape | undefined): shape is Shape =>
   shape?.tool === "rect" ||
   shape?.tool === "circle" ||
   shape?.tool === "arrow" ||
+  shape?.tool === "number" ||
+  shape?.tool === "highlight" ||
+  shape?.tool === "redact" ||
   shape?.tool === "text";
 
 /** 选择反馈独立于导出画布；一次拖动只提交一次历史，取消时恢复原标注。 */

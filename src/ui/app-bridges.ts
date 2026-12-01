@@ -1,5 +1,10 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { listenOpenImage, takeStartupNotices, type OpenImagePayload } from "../api";
+import {
+  acknowledgeOpenImage,
+  listenOpenImage,
+  takeStartupNotices,
+  type OpenImagePayload,
+} from "../api";
 import { setAnimatedVisibility, type ToastKind } from "./presentation";
 
 type Toast = (message: string, kind?: ToastKind, persistent?: boolean) => void;
@@ -34,17 +39,21 @@ export async function bindOpenImageBridge(
     if (!payload?.path) return;
     const isOcr = typeof payload.ocr_text === "string" || payload.ocr_document?.version === 1;
     if (isOcr) toast(translate("toast.openingOcr"), "progress", true);
+    let accepted = false;
     try {
       const opened = await openPath(payload);
       if (opened === false) {
         if (isOcr) toast.hide();
         return;
       }
+      accepted = true;
       if (isOcr) toast.hide();
       else
         toast(translate(payload.edit_context ? "toast.openedForEdit" : "toast.opened"), "success");
     } catch (error) {
       toast(String(error), "error");
+    } finally {
+      await acknowledgeOpenImage(payload.path, accepted);
     }
   });
 }

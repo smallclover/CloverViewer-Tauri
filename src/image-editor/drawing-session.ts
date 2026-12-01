@@ -1,4 +1,5 @@
-import type { Pt, Shape, Tool } from "./geometry";
+import type { Pt, Rect, Shape, Tool } from "./geometry";
+import { createNumberAnnotation } from "./number-annotation";
 
 /** 一次绘图由一个指针拥有；预览只排队绘制，松开提交真实终点，取消不进入历史。 */
 export function createDrawingSession(options: {
@@ -7,7 +8,15 @@ export function createDrawingSession(options: {
   isEnabled: () => boolean;
   getTool: () => Tool | "select" | "crop";
   getPoint: (event: PointerEvent) => Pt;
-  getStyle: () => { color: string; strokeWidth: number; blockSize: number; arrowHeadSize: number };
+  getStyle: () => {
+    color: string;
+    strokeWidth: number;
+    blockSize: number;
+    arrowHeadSize: number;
+    numberSize?: number;
+  };
+  getShapes: () => readonly Shape[];
+  getBounds?: () => Rect | null;
   requestPaint: () => void;
   discardPaint: () => void;
   invalidate: () => void;
@@ -48,18 +57,27 @@ export function createDrawingSession(options: {
     canvas.setPointerCapture(event.pointerId);
     gesture = {
       id: event.pointerId,
-      shape: {
-        tool,
-        start: point,
-        end: point,
-        color: style.color,
-        strokeWidth: style.strokeWidth,
-        blockSize: tool === "mosaic" ? style.blockSize : undefined,
-        arrowHeadSize: tool === "arrow" ? style.arrowHeadSize : undefined,
-        points: tool === "pen" || tool === "mosaic" ? [point] : undefined,
-      },
+      shape:
+        tool === "number"
+          ? createNumberAnnotation(
+              point,
+              style.numberSize ?? 32,
+              style.color,
+              options.getShapes(),
+              options.getBounds?.() ?? undefined,
+            )
+          : {
+              tool,
+              start: point,
+              end: point,
+              color: style.color,
+              strokeWidth: style.strokeWidth,
+              blockSize: tool === "mosaic" ? style.blockSize : undefined,
+              arrowHeadSize: tool === "arrow" ? style.arrowHeadSize : undefined,
+              points: tool === "pen" || tool === "mosaic" ? [point] : undefined,
+            },
     };
-    if (tool === "mosaic") {
+    if (tool === "mosaic" || tool === "number") {
       options.invalidate();
       options.render();
     }
@@ -67,6 +85,7 @@ export function createDrawingSession(options: {
   canvas.addEventListener("pointermove", (event) => {
     if (!gesture || event.pointerId !== gesture.id) return;
     const shape = gesture.shape;
+    if (shape.tool === "number") return;
     const point = options.getPoint(event);
     shape.end = point;
     if (shape.points) {
@@ -83,7 +102,7 @@ export function createDrawingSession(options: {
     // 释放捕获可能同步触发 lostpointercapture；先结束手势，避免取消刚提交的笔画。
     reset();
     const point = options.getPoint(event);
-    shape.end = point;
+    if (shape.tool !== "number") shape.end = point;
     if (shape.points) {
       const previous = shape.points[shape.points.length - 1];
       if (Math.hypot(point.x - previous.x, point.y - previous.y) > 0) shape.points.push(point);
@@ -93,10 +112,11 @@ export function createDrawingSession(options: {
       Math.abs(shape.end.x - shape.start.x) > 1 ||
       Math.abs(shape.end.y - shape.start.y) > 1 ||
       ((shape.tool === "mosaic" || shape.tool === "pen") && (shape.points?.length ?? 0) > 1) ||
-      shape.tool === "mosaic"
+      shape.tool === "mosaic" ||
+      shape.tool === "number"
     ) {
       const index = options.commit(shape);
-      if (shape.tool !== "pen" && shape.tool !== "mosaic") added = index;
+      if (shape.tool !== "pen" && shape.tool !== "mosaic" && shape.tool !== "number") added = index;
     }
     options.invalidate();
     options.render();

@@ -122,14 +122,14 @@ pub fn save_edited(path: String, png: String, format: String) -> Result<(), Stri
         .map_err(|e| format!("编辑结果不是有效 Base64：{e}"))?;
     let image = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
         .map_err(|e| format!("无法解码编辑结果：{e}"))?;
-    let encoded = encode_edited(&image, &format)?;
+    let encoded = encode_edited(image, &format)?;
     crate::atomic_file::write(Path::new(&path), &encoded)
         .map_err(|e| format!("无法写入图片：{e}"))?;
     tracing::info!("已保存编辑图片: {path}");
     Ok(())
 }
 
-fn encode_edited(image: &DynamicImage, format: &str) -> Result<Vec<u8>, String> {
+fn encode_edited(image: DynamicImage, format: &str) -> Result<Vec<u8>, String> {
     let target_format = match format {
         "png" => image::ImageFormat::Png,
         "jpeg" => image::ImageFormat::Jpeg,
@@ -138,24 +138,39 @@ fn encode_edited(image: &DynamicImage, format: &str) -> Result<Vec<u8>, String> 
     };
 
     // 先完整编码到内存；编码失败时绝不截断用户的原文件。
-    let mut encoded = Vec::new();
     if target_format == image::ImageFormat::Jpeg {
-        let rgba = image.to_rgba8();
-        let rgb = image::RgbImage::from_fn(rgba.width(), rgba.height(), |x, y| {
+        return jpeg_on_white(image, None);
+    }
+    let mut encoded = Vec::new();
+    image
+        .write_to(&mut std::io::Cursor::new(&mut encoded), target_format)
+        .map_err(|error| error.to_string())?;
+    Ok(encoded)
+}
+
+pub(crate) fn jpeg_on_white(image: DynamicImage, max_edge: Option<u32>) -> Result<Vec<u8>, String> {
+    // Blend before resizing so transparent source colors cannot bleed into a thumbnail.
+    let rgb = if image.color().has_alpha() {
+        let rgba = image.into_rgba8();
+        image::RgbImage::from_fn(rgba.width(), rgba.height(), |x, y| {
             let pixel = rgba.get_pixel(x, y);
             let alpha = u32::from(pixel[3]);
             image::Rgb([0, 1, 2].map(|channel| {
                 ((u32::from(pixel[channel]) * alpha + 255 * (255 - alpha) + 127) / 255) as u8
             }))
-        });
-        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, 90)
-            .encode_image(&rgb)
-            .map_err(|error| error.to_string())?;
+        })
     } else {
-        image
-            .write_to(&mut std::io::Cursor::new(&mut encoded), target_format)
-            .map_err(|error| error.to_string())?;
-    }
+        image.into_rgb8()
+    };
+    let image = DynamicImage::ImageRgb8(rgb);
+    let preview = match max_edge {
+        Some(edge) if image.width().max(image.height()) > edge => image.thumbnail(edge, edge),
+        _ => image,
+    };
+    let mut encoded = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut encoded, 90)
+        .encode_image(&preview)
+        .map_err(|error| error.to_string())?;
     Ok(encoded)
 }
 
@@ -165,22 +180,32 @@ mod export_tests {
     #[test]
     fn jpeg_flattens_transparency_on_white_and_png_preserves_alpha() {
         for (pixel, expected) in [
-            ([0, 0, 0, 0], [255, 255, 255]),
+            ([255, 0, 0, 0], [255, 255, 255]),
             ([255, 0, 0, 128], [255, 127, 127]),
         ] {
             let image =
                 DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(1, 1, image::Rgba(pixel)));
-            let jpeg = image::load_from_memory(&encode_edited(&image, "jpeg").unwrap())
+            let jpeg = image::load_from_memory(&encode_edited(image.clone(), "jpeg").unwrap())
                 .unwrap()
                 .to_rgb8();
             for (actual, expected) in jpeg.get_pixel(0, 0).0.into_iter().zip(expected) {
                 assert!(u8::abs_diff(actual, expected) <= 8);
             }
-            let png = image::load_from_memory(&encode_edited(&image, "png").unwrap())
+            let png = image::load_from_memory(&encode_edited(image.clone(), "png").unwrap())
                 .unwrap()
                 .to_rgba8();
             assert_eq!(png.get_pixel(0, 0).0, pixel);
-            assert!(encode_edited(&image, "unsupported").is_err());
+            assert!(encode_edited(image, "unsupported").is_err());
         }
+    }
+    #[test]
+    fn scaled_preview_discards_transparent_colors_before_resampling() {
+        let pixels = image::RgbaImage::from_fn(2, 1, |x, _| {
+            image::Rgba(if x == 0 { [255, 0, 0, 0] } else { [255; 4] })
+        });
+        let bytes = jpeg_on_white(DynamicImage::ImageRgba8(pixels), Some(1)).unwrap();
+        let preview = image::load_from_memory(&bytes).unwrap().to_rgb8();
+        assert_eq!(preview.dimensions(), (1, 1));
+        assert_eq!(preview.get_pixel(0, 0).0, [255; 3]);
     }
 }

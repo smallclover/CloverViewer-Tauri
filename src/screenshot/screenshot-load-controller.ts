@@ -5,6 +5,7 @@ import {
   type LoadedScreenshotScreen,
 } from "./screenshot-loader";
 import { waitForScreenshotViewport } from "./viewport-ready";
+import { initialCaptureRegion } from "./capture-region";
 
 interface ScreenshotLoadControllerOptions {
   root: HTMLElement;
@@ -13,27 +14,35 @@ interface ScreenshotLoadControllerOptions {
   setBounds: (bounds: { totalW: number; totalH: number; minX: number; minY: number }) => void;
   setInitialCursor: (cursor: { x: number; y: number } | null) => Promise<void>;
   setScreens: (screens: LoadedScreenshotScreen[]) => void;
+  setInitialSelection?: (selection: import("./geometry").Rect | null) => void;
   render: () => void;
   restoreRunningScrollSession: () => Promise<void>;
   logLoaded: (data: ScreenshotData) => void;
 }
 
-/** 按窗口复用唯一安全的顺序加载一次截图窗口会话。 */
+/** 在隐藏窗口准备像素和视口，恢复编辑状态后再回报就绪。 */
 export function createScreenshotLoadController(options: ScreenshotLoadControllerOptions) {
   let revision = 0;
   let activeData: ScreenshotData | null = null;
   let repairing: { revision: number; result: Promise<boolean> } | null = null;
-  const align = async (data: ScreenshotData, current: number) => {
-    let aligned = false;
+  const waitForViewport = async (data: ScreenshotData, current: number) => {
     try {
-      aligned = await waitForScreenshotViewport({
+      return await waitForScreenshotViewport({
         root: options.root,
         data,
         isCurrent: () => current === revision,
       });
     } catch (error) {
       console.error("Aligning screenshot viewport failed", error);
+      return false;
     }
+  };
+  const align = async (
+    data: ScreenshotData,
+    current: number,
+    ready = waitForViewport(data, current),
+  ) => {
+    const aligned = await ready;
     if (current !== revision) return false;
     if (!aligned) await closeScreenshot(false, data.capture_id);
     return aligned;
@@ -44,10 +53,12 @@ export function createScreenshotLoadController(options: ScreenshotLoadController
     const data = await getScreenshotData();
     // 启动预热阶段没有截图数据，保持已就绪的页面隐藏且空闲。
     if (!data || current !== revision) return null;
+    // 原生窗口处理 DPI/resize 时即可传输像素；两者都完成后才接管画布。
+    const viewport = waitForViewport(data, current);
     let screens: LoadedScreenshotScreen[] = [];
     try {
       screens = await loadScreenshotScreens(data);
-      if (!(await align(data, current))) {
+      if (!(await align(data, current, viewport))) {
         releaseScreenshotScreens(screens);
         return null;
       }
@@ -73,6 +84,7 @@ export function createScreenshotLoadController(options: ScreenshotLoadController
     options.canvas.width = data.total_width;
     options.canvas.height = data.total_height;
     options.setScreens(screens);
+    options.setInitialSelection?.(initialCaptureRegion(data));
     await options.setInitialCursor(
       data.cursor ? { x: data.cursor.x - data.min_x, y: data.cursor.y - data.min_y } : null,
     );
@@ -115,5 +127,5 @@ export function createScreenshotLoadController(options: ScreenshotLoadController
     repairing = { revision: current, result };
     return result;
   };
-  return { load, cancel, revalidate };
+  return { load, cancel, revalidate, getCaptureId: () => activeData?.capture_id ?? null };
 }

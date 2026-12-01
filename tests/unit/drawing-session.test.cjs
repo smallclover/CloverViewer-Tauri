@@ -19,6 +19,8 @@ function fixture(initialTool = "arrow") {
   const drawing = createDrawingSession({
     canvas, host: { addEventListener: (_, callback) => { blur = callback; } },
     isEnabled: () => true, getTool: () => tool,
+    getShapes: () => committed,
+    getBounds: () => ({x:0, y:0, w:200, h:200}),
     getPoint: event => ({ x: event.clientX * 2, y: event.clientY * 2 }), getStyle: () => style,
     requestPaint: () => paint.push(undefined), discardPaint: paint.discard, invalidate() {}, render,
     commit: shape => { committed.push(shape); return committed.length - 1; }, adjust: index => adjusted.push(index),
@@ -72,4 +74,29 @@ test("selection, crop and text inputs do not start drawings; a mosaic click rema
   assert.equal(f.committed.length, 0);
   f.setTool("mosaic"); f.fire("pointerdown", 10, 10); f.fire("pointerup", 10, 10);
   assert.equal(f.committed.length, 1); assert.equal(f.committed[0].points.length, 1);
+});
+
+test("consecutive number clicks stay in the drawing tool, capture one size and consume no label on cancellation", () => {
+  const f = fixture("number");
+  f.fire("pointerdown", 10, 10); f.fire("pointerup", 10, 10);
+  f.fire("pointerdown", 20, 20); f.fire("pointermove", 80, 80); f.fire("pointerup", 80, 80);
+  assert.deepEqual(f.committed.map(shape => shape.number), [1, 2]);
+  assert.equal(f.committed[1].end.x - f.committed[1].start.x, 32, "dragging cannot distort a click badge");
+  assert.equal(f.committed[1].start.x, 24);
+  assert.deepEqual(f.adjusted, [], "keep the number tool active for the next click");
+  f.fire("pointerdown", 30, 30); f.blur(); f.fire("pointerup", 30, 30);
+  f.fire("pointerdown", 40, 40); f.fire("pointerup", 40, 40);
+  assert.deepEqual(f.committed.map(shape => shape.number), [1, 2, 3]);
+  f.committed.pop(); f.fire("pointerdown", 50, 50); f.fire("pointerup", 50, 50);
+  assert.deepEqual(f.committed.map(shape => shape.number), [1, 2, 3]);
+});
+
+test("filled rectangles retain final release coordinates and cancellation creates no cover", () => {
+  for (const tool of ["highlight", "redact"]) {
+    const f = fixture(tool); f.fire("pointerdown", 40, 40); f.fire("pointerup", 10, 20);
+    assert.equal(f.committed[0].tool, tool);
+    assert.deepEqual(plain(f.committed[0].end), {x:20,y:40});
+    f.fire("pointerdown", 10, 10); f.blur(); f.fire("pointerup", 30, 30);
+    assert.equal(f.committed.length, 1);
+  }
 });

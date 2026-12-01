@@ -11,6 +11,7 @@ use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
 use super::engine::{CaptureEngine, EngineEvent};
 use super::preview::{encode_png, frame_data_url};
+use super::session::ScrollNotice;
 use super::session::{
     park_point, with_cursor_at, CursorGuard, FrameHideGate, ScrollCaptureProgress,
     ScrollCaptureRequest, ScrollCaptureResult, SessionCleanup, SessionHost, SessionLog,
@@ -53,8 +54,7 @@ pub fn run_session_ext(
     let cap = req.rect();
     validate_rect(&cap)?;
     let (cx, cy) = cap.center();
-    let deepest =
-        deepest_child_at(cx, cy).ok_or_else(|| "选区内没有可操作的目标窗口".to_string())?;
+    let deepest = deepest_child_at(cx, cy).ok_or_else(|| "shot.scrollNoWindow".to_string())?;
     let root = root_window(deepest);
     let mut log = SessionLog::open(&format!(
         "v2 auto rect={},{} {}x{} root=0x{root:X} deepest=0x{deepest:X}",
@@ -113,12 +113,11 @@ pub fn run_session_ext(
     let mut notches = options.notches.unwrap_or(1);
     let mut no_motion = 0u32;
     let mut partial_reason: Option<String> = None;
-    let mut attempted_methods: Vec<&'static str> = Vec::new();
 
     let safe_height = super::session::safe_height_limit(cap.w, options.max_height_px);
     while engine.frames() < options.max_frames && engine.height() < safe_height {
         if cancel.load(Ordering::Relaxed) {
-            partial_reason = Some("已停止并保留全部已验证内容".into());
+            partial_reason = Some("shot.scrollVerified".into());
             break;
         }
         if engine.frames() > 1
@@ -127,7 +126,6 @@ pub fn run_session_ext(
             break;
         }
         let selected = method.unwrap_or_else(|| METHOD_CANDIDATES[candidate_index]);
-        attempted_methods.push(selected.name());
         host.set_passthrough(selected == ScrollMethod::WheelInput);
         if selected == ScrollMethod::WheelInput {
             // Tauri 通过原生窗口消息循环异步应用鼠标穿透标记，紧接着注入输入
@@ -147,7 +145,7 @@ pub fn run_session_ext(
                 candidate_index += 1;
                 continue;
             }
-            return Err(format!("无法向所选内容发送滚动事件：{error}"));
+            return Err("shot.scrollInjectionFailed".into());
         }
         log.log(&format!("try {}: injection sent", selected.name()));
 
@@ -162,7 +160,7 @@ pub fn run_session_ext(
         let candidate_preview = frame_data_url(&current);
         match engine.ingest(current)? {
             EngineEvent::LimitReached => {
-                partial_reason = Some("达到滚动截图上限，已保留已验证内容".into());
+                partial_reason = Some("shot.scrollLimit".into());
                 break;
             }
             EngineEvent::Appended { shift, support, .. } => {
@@ -178,10 +176,7 @@ pub fn run_session_ext(
                     notches =
                         ((cap.h as f32 * 0.45 / shift.max(1) as f32).round() as u32).clamp(1, 6);
                 }
-                let message = Some(format!(
-                    "已验证位移 {shift}px（匹配 {:.0}%）",
-                    support * 100.0
-                ));
+                let message = Some(ScrollNotice::matched(shift, support));
                 emit(
                     on_progress,
                     "matched",
@@ -209,7 +204,10 @@ pub fn run_session_ext(
                         &engine,
                         Some(selected),
                         candidate_preview.clone(),
-                        Some(format!("{} 无响应，正在尝试其他滚动方式…", selected.name())),
+                        Some(ScrollNotice::new(
+                            "shot.scrollTryMethod",
+                            serde_json::json!({ "method": selected.name() }),
+                        )),
                     );
                     continue;
                 }
@@ -220,12 +218,9 @@ pub fn run_session_ext(
                 ));
                 if no_motion >= MAX_NO_MOTION {
                     if method.is_none() {
-                        return Err(format!(
-                            "无法让选区发生滚动：已尝试 {}。请确认只框选可滚动正文，或改用手动滚动。",
-                            attempted_methods.join("、")
-                        ));
+                        return Err("shot.scrollNoMethod".into());
                     }
-                    partial_reason = Some("连续滚动未产生可信的新内容，已停止".into());
+                    partial_reason = Some("shot.scrollNoContent".into());
                     break;
                 }
                 emit(
@@ -235,12 +230,12 @@ pub fn run_session_ext(
                     &engine,
                     Some(selected),
                     candidate_preview.clone(),
-                    Some("等待内容继续滚动…".into()),
+                    Some("shot.scrollStatusCapturing".into()),
                 );
             }
             EngineEvent::Reverse => {
                 log.log(&format!("{} registered reverse motion", selected.name()));
-                partial_reason = Some("检测到内容向上回退，已停止以避免错序".into());
+                partial_reason = Some("shot.scrollLastReverse".into());
                 break;
             }
             EngineEvent::StaticRegion { percent } => {
@@ -248,15 +243,12 @@ pub fn run_session_ext(
                     "{} detected static region {percent}%",
                     selected.name()
                 ));
-                return Err(format!(
-                    "选区约 {percent}% 是固定侧栏或窗口控件。请只框选可滚动正文后重试。"
-                ));
+                return Err("shot.scrollFixedSelection".into());
             }
             EngineEvent::Uncertain { reason } => {
                 log.log(&format!("{} uncertain: {reason}", selected.name()));
                 if engine.uncertain_frames() >= MAX_UNCERTAIN_FRAMES {
-                    partial_reason =
-                        Some(format!("连续帧无法可靠配准（{reason}），已停止以避免错拼"));
+                    partial_reason = Some("shot.scrollLastUncertain".into());
                     break;
                 }
                 emit(
@@ -266,7 +258,7 @@ pub fn run_session_ext(
                     &engine,
                     Some(selected),
                     candidate_preview.clone(),
-                    Some(format!("本帧未采用：{reason}")),
+                    Some("shot.scrollStageLow".into()),
                 );
             }
         }
@@ -279,9 +271,7 @@ pub fn run_session_ext(
 
 fn validate_rect(cap: &super::RectPx) -> Result<(), String> {
     if cap.w < 32 || cap.h < MIN_SELECTION_HEIGHT {
-        return Err(format!(
-            "选区至少需要 32×{MIN_SELECTION_HEIGHT} 像素；请只框选可滚动正文。"
-        ));
+        return Err("shot.scrollSelectionSmall".into());
     }
     Ok(())
 }
@@ -308,7 +298,7 @@ fn emit(
     engine: &CaptureEngine,
     method: Option<ScrollMethod>,
     candidate_preview: Option<String>,
-    message: Option<String>,
+    message: Option<ScrollNotice>,
 ) {
     let mut progress = ScrollCaptureProgress::bare(stage, cap).with_capture(cap);
     progress.frames = engine.frames();
@@ -329,12 +319,12 @@ fn finish(
 ) -> Result<ScrollCaptureResult, String> {
     let frames = engine.frames();
     if frames < 2 {
-        return Err("没有获得两帧可可靠拼接的内容；请确认框选的是可滚动正文。".into());
+        return Err("shot.scrollNeedFramesAuto".into());
     }
     let image = engine.finish()?;
     let bytes = image.width() as u64 * image.height() as u64 * 4;
     if bytes > MAX_CANVAS_BYTES {
-        return Err("长图超过内存安全上限，已停止；请缩小范围或分段截图。".into());
+        return Err("shot.scrollMemoryLimit".into());
     }
     let partial = reason.is_some() || image.height() >= max_height;
     Ok(ScrollCaptureResult {
@@ -342,9 +332,8 @@ fn finish(
         height: image.height(),
         frames,
         confidence: if partial { "partial" } else { "high" }.into(),
-        message: reason.or_else(|| {
-            (image.height() >= max_height).then(|| "达到高度上限，已保留已验证内容".into())
-        }),
+        message: reason
+            .or_else(|| (image.height() >= max_height).then(|| "shot.scrollLimit".into())),
         png: encode_png(&image, false)?,
     })
 }

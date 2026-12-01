@@ -9,6 +9,7 @@ use image::RgbaImage;
 
 use super::engine::{CaptureEngine, EngineEvent};
 use super::preview::{encode_png, frame_data_url};
+use super::session::ScrollNotice;
 use super::session::{
     FrameHideGate, ScrollCaptureProgress, ScrollCaptureRequest, ScrollCaptureResult,
     SessionCleanup, SessionHost, SessionOptions, MAX_CANVAS_BYTES,
@@ -30,12 +31,10 @@ pub fn run_manual_session_ext(
 ) -> Result<ScrollCaptureResult, String> {
     let cap = req.rect();
     if cap.w < 32 || cap.h < MIN_SELECTION_HEIGHT {
-        return Err(format!(
-            "选区至少需要 32×{MIN_SELECTION_HEIGHT} 像素；请只框选可滚动正文。"
-        ));
+        return Err("shot.scrollSelectionSmall".into());
     }
     let deepest = deepest_child_at(cap.center().0, cap.center().1)
-        .ok_or_else(|| "选区内没有可操作的目标窗口".to_string())?;
+        .ok_or_else(|| "shot.scrollNoWindow".to_string())?;
     let root = root_window(deepest);
     let gate = Rc::new(RefCell::new(FrameHideGate::new(on_frame_capture)));
     gate.borrow_mut()
@@ -59,7 +58,7 @@ pub fn run_manual_session_ext(
         &cap,
         &engine,
         None,
-        Some("请向下缓慢滚动；程序只会追加已验证的内容。".into()),
+        Some("shot.scrollMessageCapturing".into()),
         false,
     );
     // 手动模式只做观察者：不因为动画、弹窗或快速滚动产生的几帧难配准就替用户判定结束。
@@ -68,7 +67,7 @@ pub fn run_manual_session_ext(
     let (reason, partial) = loop {
         let safe_height = safe_height_limit(cap.w, options.max_height_px);
         if engine.frames() >= options.max_frames || engine.height() >= safe_height {
-            break (Some("达到滚动截图上限，已保留已验证内容".into()), true);
+            break (Some("shot.scrollLimit".into()), true);
         }
         let finishing = cancel.load(Ordering::Relaxed);
         // 首次快照只当作「有没有变化」的探测器：一旦画面动了，就等它稳定下来再采样，
@@ -88,9 +87,7 @@ pub fn run_manual_session_ext(
         let candidate_preview = frame_data_url(&current);
         let mut finish_note: Option<(String, bool)> = None;
         match engine.ingest(current)? {
-            EngineEvent::LimitReached => {
-                break (Some("达到滚动截图上限，已保留已验证内容".into()), true)
-            }
+            EngineEvent::LimitReached => break (Some("shot.scrollLimit".into()), true),
             EngineEvent::Appended { shift, support, .. } => {
                 emit(
                     on_progress,
@@ -98,10 +95,7 @@ pub fn run_manual_session_ext(
                     &cap,
                     &engine,
                     candidate_preview.clone(),
-                    Some(format!(
-                        "已验证位移 {shift}px（匹配 {:.0}%）",
-                        support * 100.0
-                    )),
+                    Some(ScrollNotice::matched(shift, support)),
                     false,
                 );
             }
@@ -109,21 +103,23 @@ pub fn run_manual_session_ext(
                 // 用户在底部停下时，最后一帧稳定后没有新内容是正常结果。
                 // 注意不要无条件追加这一帧：那会产生重复的尾部。
                 if finishing {
-                    finish_note = Some(("最后一帧没有新的正文，已跳过。".into(), false));
+                    finish_note = Some(("shot.scrollLastDuplicate".into(), false));
                     emit(
                         on_progress,
                         "finishing",
                         &cap,
                         &engine,
                         candidate_preview.clone(),
-                        finish_note.as_ref().map(|(message, _)| message.clone()),
+                        finish_note
+                            .as_ref()
+                            .map(|(message, _)| message.as_str().into()),
                         false,
                     );
                 }
             }
             EngineEvent::Reverse => {
                 if finishing {
-                    finish_note = Some(("最后一帧是回滚画面，已保留此前验证的内容。".into(), true));
+                    finish_note = Some(("shot.scrollLastReverse".into(), true));
                 }
                 emit(
                     on_progress,
@@ -131,7 +127,7 @@ pub fn run_manual_session_ext(
                     &cap,
                     &engine,
                     candidate_preview.clone(),
-                    Some("检测到回滚；未追加。请回到最后一次绿色匹配的位置再继续。".into()),
+                    Some("shot.scrollReverseHint".into()),
                     true,
                 );
             }
@@ -139,10 +135,7 @@ pub fn run_manual_session_ext(
                 // 选区里有大片固定区域只是「选区质量」的警告，不构成静默丢弃整次手动会话的理由：
                 // 用户可以调整滚动方式，用已验证的部分完成截图。
                 if finishing {
-                    finish_note = Some((
-                        "最后一帧包含大量固定区域，已保留此前验证的内容。".into(),
-                        true,
-                    ));
+                    finish_note = Some(("shot.scrollLastStatic".into(), true));
                 }
                 emit(
                     on_progress,
@@ -150,18 +143,17 @@ pub fn run_manual_session_ext(
                     &cap,
                     &engine,
                     candidate_preview.clone(),
-                    Some(format!(
-                        "选区约 {percent}% 似乎固定；本帧已跳过。建议只保留会移动的正文。"
+                    Some(ScrollNotice::new(
+                        "shot.scrollFixed",
+                        serde_json::json!({ "percent": percent }),
                     )),
                     true,
                 );
             }
             EngineEvent::Uncertain { reason } => {
+                tracing::debug!("Skipping unmatched scroll frame: {reason}");
                 if finishing {
-                    finish_note = Some((
-                        format!("最后一帧无法可靠拼接（{reason}），已保留此前验证的内容。"),
-                        true,
-                    ));
+                    finish_note = Some(("shot.scrollLastUncertain".into(), true));
                 }
                 emit(
                     on_progress,
@@ -169,9 +161,7 @@ pub fn run_manual_session_ext(
                     &cap,
                     &engine,
                     candidate_preview.clone(),
-                    Some(format!(
-                        "本帧未采用：{reason}。请慢一点继续滚动，或回到最后一次绿色匹配的位置。"
-                    )),
+                    Some("shot.scrollReverseHint".into()),
                     true,
                 );
             }
@@ -180,7 +170,7 @@ pub fn run_manual_session_ext(
         if finishing {
             break match finish_note {
                 Some((message, partial)) => (Some(message), partial),
-                None => (Some("已完成并保留全部已验证内容".into()), false),
+                None => (Some("shot.scrollVerified".into()), false),
             };
         }
         std::thread::sleep(Duration::from_millis(poll));
@@ -218,7 +208,7 @@ fn emit(
     cap: &super::RectPx,
     engine: &CaptureEngine,
     candidate_preview: Option<String>,
-    message: Option<String>,
+    message: Option<ScrollNotice>,
     low: bool,
 ) {
     // `waiting` 是有意的可恢复状态，不要把它并进旧的通用「低置信」标签：
@@ -248,11 +238,11 @@ fn finish(
 ) -> Result<ScrollCaptureResult, String> {
     let frames = engine.frames();
     if frames < 2 {
-        return Err("没有获得两帧可可靠拼接的内容；请缓慢向下滚动后再完成。".into());
+        return Err("shot.scrollNeedFramesManual".into());
     }
     let image = engine.finish()?;
     if image.width() as u64 * image.height() as u64 * 4 > MAX_CANVAS_BYTES {
-        return Err("长图超过内存安全上限，已停止；请缩小范围或分段截图。".into());
+        return Err("shot.scrollMemoryLimit".into());
     }
     Ok(ScrollCaptureResult {
         width: image.width(),

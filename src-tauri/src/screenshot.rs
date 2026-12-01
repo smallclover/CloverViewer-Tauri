@@ -45,6 +45,9 @@ pub struct ScreenshotStore {
 }
 
 impl ScreenshotStore {
+    pub(crate) fn is_capturing(&self) -> bool {
+        *self.capturing.lock().unwrap()
+    }
     pub fn new() -> Self {
         Self {
             data: Mutex::new(None),
@@ -95,6 +98,14 @@ impl ScreenshotStore {
     /// 释放「正在截图」互斥
     pub fn end_capture(&self) {
         *self.capturing.lock().unwrap() = false;
+    }
+
+    pub(crate) fn current_id(&self) -> Option<u64> {
+        self.data
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|capture| capture.data.capture_id)
     }
 
     pub(crate) fn capture_bounds(&self, capture_id: u64) -> Option<(i32, i32, u32, u32)> {
@@ -173,6 +184,7 @@ pub fn close_screenshot(app: AppHandle, completed: Option<bool>, capture_id: Opt
     }
     *capture = None;
     drop(capture);
+    app.state::<crate::viewer_handoff::ViewerHandoff>().cancel();
     *store.capture_started.lock().unwrap() = None;
     if let Some(w) = app.get_webview_window(WINDOW_LABEL) {
         // 先隐藏覆盖窗，再通知前端释放画面，避免清理/重新排版露在用户眼前。
@@ -371,7 +383,7 @@ pub fn pick_window_at(app: AppHandle, x: i32, y: i32) -> Option<WindowRect> {
 /// Rust 侧负责「落盘」或「写剪贴板」；普通复制/保存可延后隐藏，让前端先显示确认。
 #[derive(Debug, Deserialize)]
 pub struct FinishRequest {
-    /// 导出动作，三选一："save" 存到桌面，"clipboard" 写剪贴板，"open" 存临时目录并交查看器打开
+    /// 导出动作："save" 存到配置目录或指定路径，"clipboard" 写剪贴板，"open" 交查看器打开
     pub action: String,
     /// 前端 `canvas.toBlob` 导出的 PNG（base64，可带 data: 前缀）
     pub png: String,
@@ -381,6 +393,9 @@ pub struct FinishRequest {
     /// 复制或保存成功后，先让前端显示短提示，再由前端关闭截图窗口。
     pub defer_close: Option<bool>,
     pub edit_context: Option<crate::beautify::EditContext>,
+    pub save_path: Option<String>,
+    pub capture_id: Option<u64>,
+    pub region: Option<crate::capture_actions::CaptureRegion>,
 }
 
 #[tauri::command]
@@ -391,16 +406,40 @@ pub async fn finish_screenshot(app: AppHandle, req: FinishRequest) -> Result<(),
         .lock()
         .unwrap()
         .as_ref()
+        .filter(|capture| {
+            req.capture_id
+                .is_none_or(|id| capture.data.capture_id == id)
+        })
         .map(|capture| capture.data.capture_id)
         .ok_or("Screenshot session has ended")?;
-    crate::image_tasks::run(move || finish_screenshot_inner(app, req, capture_id)).await
+    let region = req.region;
+    let defer_close =
+        req.defer_close == Some(true) && matches!(req.action.as_str(), "save" | "clipboard");
+    let handle = app.clone();
+    let image = crate::image_tasks::run(move || write_screenshot(handle, req, capture_id)).await?;
+    if let Some(image) = image {
+        crate::viewer_handoff::open(&app, image, capture_id).await?;
+    }
+    if let Some(region) = region {
+        let store = app.state::<ScreenshotStore>();
+        if store.capture_bounds(capture_id).is_some() {
+            if let Some(topology) = store.window_creation.lock().unwrap().topology_snapshot() {
+                app.state::<crate::capture_actions::CaptureActions>()
+                    .remember(region, topology);
+            }
+        }
+    }
+    if !defer_close {
+        close_screenshot(app, Some(true), Some(capture_id));
+    }
+    Ok(())
 }
 
-fn finish_screenshot_inner(
+fn write_screenshot(
     app: AppHandle,
     req: FinishRequest,
     capture_id: u64,
-) -> Result<(), String> {
+) -> Result<Option<crate::viewer_handoff::OpenImage>, String> {
     if app
         .state::<ScreenshotStore>()
         .capture_bounds(capture_id)
@@ -422,43 +461,36 @@ fn finish_screenshot_inner(
             return Err("Invalid edit action".into());
         }
     }
+    if req.save_path.is_some() && req.action != "save" {
+        return Err("A save path is only valid for saving".into());
+    }
+    if let Some(region) = req.region {
+        if !app
+            .state::<ScreenshotStore>()
+            .capture_bounds(capture_id)
+            .is_some_and(|bounds| region.within(bounds))
+        {
+            return Err("capture.invalidRegion".into());
+        }
+    }
 
     match req.action.as_str() {
         "save" | "open" => {
-            let path = if req.action == "save" {
-                let desktop = dirs::desktop_dir().ok_or("未找到桌面目录")?;
-                let ts = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs();
-                desktop.join(format!("screenshot_{ts}.png"))
-            } else {
-                // 与滚动截图一致：只写应用自己的临时目录，供查看器打开。
-                let dir = crate::commands::temporary_capture_dir();
-                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-                let ts = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_millis();
-                dir.join(format!("screenshot_{ts}.png"))
-            };
-            std::fs::write(&path, &png).map_err(|e| e.to_string())?;
+            let path = crate::screenshot_output::save_png(
+                &app,
+                &png,
+                "screenshot",
+                req.action == "open",
+                req.save_path.as_deref(),
+            )?;
             tracing::info!("截图已保存: {}", path.display());
-            if req.action == "open"
-                && app
-                    .state::<ScreenshotStore>()
-                    .capture_bounds(capture_id)
-                    .is_some()
-            {
-                if let Some(main) = app.get_webview_window("main") {
-                    let _ = main.show();
-                    let _ = main.unminimize();
-                    let _ = main.set_focus();
-                }
-                let _ = app.emit(
-                    "open-image",
-                    serde_json::json!({ "path": path, "ocr_text": req.ocr_text, "ocr_document": req.ocr_document, "edit_context": req.edit_context }),
-                );
+            if req.action == "open" {
+                return Ok(Some(crate::viewer_handoff::OpenImage {
+                    path: path.to_string_lossy().into_owned(),
+                    ocr_text: req.ocr_text,
+                    ocr_document: req.ocr_document,
+                    edit_context: req.edit_context,
+                }));
             }
         }
         "clipboard" => {
@@ -480,31 +512,37 @@ fn finish_screenshot_inner(
         other => return Err(format!("未知动作: {other}")),
     }
 
-    if req.defer_close == Some(true) && matches!(req.action.as_str(), "save" | "clipboard") {
-        return Ok(());
-    }
-    close_screenshot(app, Some(true), Some(capture_id));
-    Ok(())
+    Ok(None)
 }
 
 /// 进入截图模式：截屏 + 复用/创建截图窗口（由全局热键触发）
 pub fn start_screenshot(app: &AppHandle) {
-    start_screenshot_mode(app, false);
+    if let Err(error) = crate::capture_actions::request(app, false, 0, false) {
+        tracing::debug!("Screenshot ignored: {error}");
+    }
 }
 
 /// 进入滚动截图模式：与普通截图共用覆盖窗与截屏流程，只是进入后直接处于
 /// 「滚动截图待框选」态（由 Alt+Shift+S 这类专属热键触发）。
 pub fn start_scroll_screenshot(app: &AppHandle) {
-    start_screenshot_mode(app, true);
+    if let Err(error) = crate::capture_actions::request(app, true, 0, false) {
+        tracing::debug!("Screenshot ignored: {error}");
+    }
 }
 
-fn start_screenshot_mode(app: &AppHandle, scroll: bool) {
+pub(crate) fn start_requested_capture(app: &AppHandle, scroll: bool, repeat: bool, revision: u64) {
     let triggered = std::time::Instant::now();
     let app = app.clone();
     std::thread::spawn(move || {
+        if !app
+            .state::<crate::capture_actions::CaptureActions>()
+            .is_current(revision)
+        {
+            return;
+        }
         let store = app.state::<ScreenshotStore>();
         store.set_scroll_start(scroll);
-        tracing::info!(
+        tracing::debug!(
             "覆盖窗启动: 模式={}",
             if scroll {
                 "滚动截图"
@@ -538,7 +576,7 @@ fn start_screenshot_mode(app: &AppHandle, scroll: bool) {
         crate::desktop_pet::hide_for_screenshot(&app);
         crate::window_decoration::suspend(&app, true);
 
-        let capture = match capture_all(store.next_capture_id.fetch_add(1, Ordering::Relaxed)) {
+        let mut capture = match capture_all(store.next_capture_id.fetch_add(1, Ordering::Relaxed)) {
             Ok(d) => d,
             Err(e) => {
                 tracing::error!("截屏失败: {e}");
@@ -546,12 +584,37 @@ fn start_screenshot_mode(app: &AppHandle, scroll: bool) {
                 *store.capturing.lock().unwrap() = false;
                 crate::desktop_pet::restore_after_screenshot(&app);
                 crate::window_decoration::suspend(&app, false);
+                crate::capture_actions::report_error(&app, e);
                 return;
             }
         };
+        if repeat {
+            match app
+                .state::<crate::capture_actions::CaptureActions>()
+                .last_region(&app)
+            {
+                Ok(region)
+                    if region.within((
+                        capture.data.min_x,
+                        capture.data.min_y,
+                        capture.data.total_width,
+                        capture.data.total_height,
+                    )) =>
+                {
+                    capture.data.initial_selection = Some(region);
+                }
+                _ => {
+                    store.end_capture();
+                    crate::desktop_pet::restore_after_screenshot(&app);
+                    crate::window_decoration::suspend(&app, false);
+                    crate::capture_actions::report_error(&app, "capture.layoutChanged".into());
+                    return;
+                }
+            }
+        }
         let data = &capture.data;
 
-        tracing::info!(
+        tracing::debug!(
             "截图捕获（原始像素）: {}ms",
             triggered.elapsed().as_millis()
         );
@@ -562,33 +625,38 @@ fn start_screenshot_mode(app: &AppHandle, scroll: bool) {
                 store.end_capture();
                 crate::desktop_pet::restore_after_screenshot(&app);
                 crate::window_decoration::suspend(&app, false);
+                crate::capture_actions::report_error(&app, error.to_string());
                 return;
             }
         };
 
+        // A topology change during pixel capture must not restore the old region into a new layout.
+        if repeat {
+            let topology = store.window_creation.lock().unwrap().topology_snapshot();
+            let matches = topology.is_some_and(|topology| {
+                app.state::<crate::capture_actions::CaptureActions>()
+                    .last_for_topology(&topology)
+                    .ok()
+                    == data.initial_selection
+            });
+            if !matches {
+                store.end_capture();
+                crate::desktop_pet::restore_after_screenshot(&app);
+                crate::window_decoration::suspend(&app, false);
+                crate::capture_actions::report_error(&app, "capture.layoutChanged".into());
+                return;
+            }
+        }
         // 每次复用恢复用户选择的界面倍率；屏幕坐标仍使用原始物理像素。
         crate::ui_scale::apply(&win);
 
-        // 诊断：确认内容实际落点是否等于期望的虚拟桌面包围盒（用于排查跨屏/边缘偏移）
-        eprintln!(
-            "[screenshot] window expected content: pos=({},{}) size={}x{}",
-            data.min_x, data.min_y, data.total_width, data.total_height
+        tracing::debug!(
+            expected = ?(data.min_x, data.min_y, data.total_width, data.total_height),
+            outer = ?win.outer_position(),
+            inner = ?win.inner_position(),
+            size = ?win.inner_size(),
+            "截图窗口位置与尺寸（物理像素）"
         );
-        match win.outer_position() {
-            Ok(p) => eprintln!("[screenshot] window actual outer pos: ({},{})", p.x, p.y),
-            Err(e) => eprintln!("[screenshot] window outer pos read failed: {e}"),
-        }
-        match win.inner_position() {
-            Ok(p) => eprintln!("[screenshot] window actual inner pos: ({},{})", p.x, p.y),
-            Err(e) => eprintln!("[screenshot] window inner pos read failed: {e}"),
-        }
-        match win.inner_size() {
-            Ok(s) => eprintln!(
-                "[screenshot] window actual inner size: {}x{}",
-                s.width, s.height
-            ),
-            Err(e) => eprintln!("[screenshot] window inner size read failed: {e}"),
-        }
 
         // 注意：这里不再 show()。窗口先隐藏，前端渲染完截图后回传 screenshot_ui_ready 再显示，
         // 以规避 WebView2 冷启动白屏/卡死导致的"始终置顶锁屏"。
@@ -641,7 +709,7 @@ pub fn screenshot_ui_ready(app: AppHandle, capture_id: u64) -> bool {
         crate::screenshot_window::activate_input(&w);
         drop(capture);
         if let Some(started) = store.capture_started.lock().unwrap().take() {
-            tracing::info!("截图快捷键到选区显示: {}ms", started.elapsed().as_millis());
+            tracing::debug!("截图快捷键到选区显示: {}ms", started.elapsed().as_millis());
         }
         return true;
     }

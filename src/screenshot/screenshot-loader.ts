@@ -34,7 +34,8 @@ export async function loadScreenshotScreens(
       const image = document.createElement("canvas");
       image.width = screen.width;
       image.height = screen.height;
-      const context = image.getContext("2d");
+      // 放大镜拖动时逐帧采样；让源帧留在 CPU，避免读像素时等待 GPU 回传。
+      const context = image.getContext("2d", { willReadFrequently: true });
       if (!context) throw new Error("Screenshot Canvas 2D context is unavailable");
       context.putImageData(new ImageData(pixels, screen.width, screen.height), 0, 0);
       return {

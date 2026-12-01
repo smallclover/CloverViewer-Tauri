@@ -10,7 +10,7 @@ const compile = (source) => ts.transpileModule(source, {
 }).outputText;
 
 async function harness(ready = true, opened = true) {
-  const events = [];
+  const events = [], acknowledgements = [];
   let receive;
   const toast = (message, kind, persistent) => events.push({ toast: message, kind, persistent });
   toast.hide = () => events.push({ hide: true });
@@ -18,6 +18,7 @@ async function harness(ready = true, opened = true) {
   runInNewContext(compile(readFileSync(resolve(__dirname, "../../src/ui/app-bridges.ts"), "utf8")), {
     exports: bridge,
     require: (name) => name === "../api" ? {
+      acknowledgeOpenImage: async (path, opened) => acknowledgements.push({path, opened}),
       listenOpenImage: async (handler) => { receive = handler; },
     } : {},
   });
@@ -30,7 +31,7 @@ async function harness(ready = true, opened = true) {
   let bound;
   runInNewContext(compile(source.slice(start, end)), {
     bindOpenImageBridge: (...args) => { bound = bridge.bindOpenImageBridge(...args); },
-    openFileOrFolder: async (path) => { events.push({ opened: path }); return opened; },
+    openFileOrFolder: async (path) => { events.push({ opened: path }); if (!opened) return false; if (!ready) throw Error("decode failed"); return true; },
     viewerSession: { images: [entry] },
     imageOcrController: {
       setResult: (path, text) => {
@@ -39,13 +40,11 @@ async function harness(ready = true, opened = true) {
       },
     },
     openImageOcr: (image) => events.push({ panel: image.path }),
-    singleImagePresenter: { whenReady: async () => { events.push({ ready }); return ready; } },
-    requestAnimationFrame: (callback) => { callback(); },
     t: (key) => key,
     toast,
   });
   await bound;
-  return { receive, events };
+  return { receive, events, acknowledgements };
 }
 
 test("ordinary screenshots with null OCR and scrolling captures without OCR open as images", async () => {
@@ -53,8 +52,9 @@ test("ordinary screenshots with null OCR and scrolling captures without OCR open
     { path: "C:/captures/image.png", ocr_text: null },
     { path: "C:/captures/image.png" },
   ]) {
-    const { receive, events } = await harness();
+    const { receive, events, acknowledgements } = await harness();
     await receive(payload);
+    assert.deepEqual(acknowledgements, [{path:payload.path,opened:true}]);
     assert.deepEqual(events, [
       { opened: payload.path },
       { toast: "toast.opened", kind: "success", persistent: undefined },
@@ -70,7 +70,6 @@ test("OCR screenshots retain text, open the text panel and wait for the image be
     { opened: "C:\\captures\\IMAGE.png" },
     { ocr: "识别文字\nRecognized text", path: "C:/captures/image.png" },
     { panel: "C:/captures/image.png" },
-    { ready: true },
     { hide: true },
   ]);
 });
@@ -79,15 +78,16 @@ test("an OCR image that fails to display leaves an error instead of reporting su
   const { receive, events } = await harness(false);
   await receive({ path: "C:/captures/image.png", ocr_text: "Text" });
   assert.equal(events.at(-1).kind, "error");
-  assert.match(events.at(-1).toast, /toast.openFailed/);
+  assert.match(events.at(-1).toast, /decode failed/);
   assert.equal(events.some((event) => event.hide), false);
 });
 
 test("cancelling an external image open does not report success or replace OCR content", async () => {
-  const {receive, events} = await harness(true, false);
+  const {receive, events, acknowledgements} = await harness(true, false);
   await receive({path: "C:/captures/image.png", ocr_text: "Text"});
   assert.equal(events.some(event => event.ocr || event.panel || event.kind === "success"), false);
   assert.equal(events.at(-1).hide, true);
+  assert.deepEqual(acknowledgements,[{path:"C:/captures/image.png",opened:false}]);
 });
 
 test("structured OCR coordinates reach the viewer without being flattened", async () => {
@@ -97,4 +97,31 @@ test("structured OCR coordinates reach the viewer without being flattened", asyn
   assert.equal(events.find(event => event.ocr)?.ocr, document);
   assert.equal(events.some(event=>event.kind === "success"),false);
   assert.equal(events.at(-1).hide,true);
+});
+
+test("the main window subscribes before taking a screenshot queued during startup", async () => {
+  const loadTs = require("./helpers/load-ts.cjs");
+  const payload = {path: "capture.png"};
+  const seen = [];
+  let queued = payload, notify;
+  const stop = () => {};
+  const {listenOpenImage} = loadTs("api.ts", {
+    "@tauri-apps/api/event": {listen: async (name, handler, options) => {
+      assert.equal(name, "open-image");
+      assert.equal(options.target, "main");
+      notify = handler;
+      return stop;
+    }},
+    "@tauri-apps/api/core": {invoke: async command => {
+      assert.equal(typeof notify, "function");
+      assert.equal(command, "take_pending_open_image");
+      const current = queued;
+      queued = null;
+      return current;
+    }},
+    "@tauri-apps/plugin-updater": {},
+  });
+  assert.equal(await listenOpenImage(async image => seen.push(image)), stop);
+  await notify();
+  assert.deepEqual(seen, [payload]);
 });

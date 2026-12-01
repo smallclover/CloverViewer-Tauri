@@ -143,6 +143,7 @@ function setupLoader(data, loadScreenshotScreens = async () => [], overrides = {
       } };
       if (name === "./screenshot-loader") return { loadScreenshotScreens, releaseScreenshotScreens: () => {} };
       if (name === "./viewport-ready") return { waitForScreenshotViewport: waitViewport };
+      if (name === "./capture-region") return require("./helpers/load-ts.cjs")("screenshot/capture-region.ts");
       throw new Error(`Unexpected dependency: ${name}`);
     },
     document: { body: { classList: { add: name => classes.add(name), remove: name => classes.delete(name) } } },
@@ -165,6 +166,18 @@ function setupLoader(data, loadScreenshotScreens = async () => [], overrides = {
 }
 
 const screenshotData = { capture_id: 1, min_x: -800, min_y: 0, total_width: 1600, total_height: 600, cursor: null };
+
+test("last region restores before cursor setup and the ready frame, and capture identity clears with the session", async () => {
+  let restored;
+  const f = setupLoader({...screenshotData,initial_selection:{x:-600,y:20,width:300,height:200}},async()=>[],{
+    setInitialSelection: value => { restored=value; },
+    setInitialCursor: async () => { assert.deepEqual(JSON.parse(JSON.stringify(restored)),{x:200,y:20,w:300,h:200}); },
+  });
+  assert.equal(f.controller.getCaptureId(),null);
+  await f.controller.load();
+  assert.equal(f.classes.has("ready"),true);assert.equal(f.controller.getCaptureId(),1);
+  f.controller.cancel();assert.equal(f.controller.getCaptureId(),null);
+});
 
 test("warmup with no screenshot does not reset or mark the page ready", async () => {
   const { controller, calls, classes } = setupLoader(null);
@@ -243,16 +256,24 @@ test("failed pixel transfer closes only its own capture and never marks a blank 
   assert.equal(classes.has("ready"), false);
 });
 
-test("a delayed multi-monitor viewport stays hidden until both native and CSS geometry are ready", async () => {
+test("multi-monitor alignment overlaps pixel loading and the screenshot stays hidden until both finish", async () => {
+  const pixels = deferred();
   const sized = deferred();
-  const started = deferred();
-  const { controller, calls, classes } = setupLoader(screenshotData, async () => [], {}, async ({ isCurrent }) => {
-    started.resolve();
+  let aligning = false;
+  const loadingPixels = deferred();
+  const { controller, calls, classes } = setupLoader(screenshotData, async () => {
+    loadingPixels.resolve();
+    return pixels.promise;
+  }, {}, async ({ isCurrent }) => {
+    aligning = true;
     await sized.promise;
     return isCurrent();
   });
   const loading = controller.load();
-  await started.promise;
+  await loadingPixels.promise;
+  assert.equal(aligning, true);
+  pixels.resolve([]);
+  await Promise.resolve();
   assert.equal(classes.has("ready"), false);
   assert.deepEqual(calls, []);
   sized.resolve();

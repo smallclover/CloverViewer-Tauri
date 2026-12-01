@@ -189,6 +189,9 @@ pub struct Config {
     pub experimental_auto_scroll: bool,
     #[serde(default)]
     pub screenshot_hides_main_window: bool,
+    /// None keeps the Desktop destination used by older versions.
+    #[serde(default)]
+    pub screenshot_save_directory: Option<String>,
     /// 独立透明窗口显示的四叶草桌面小宠物。默认关闭，避免升级后打扰既有用户。
     #[serde(default)]
     pub desktop_pet_enabled: bool,
@@ -281,6 +284,7 @@ impl Default for Config {
             selection_border_style: SelectionBorderStyle::default(),
             experimental_auto_scroll: false,
             screenshot_hides_main_window: false,
+            screenshot_save_directory: None,
             desktop_pet_enabled: false,
             desktop_pet_scale: default_desktop_pet_scale(),
             window_decoration: WindowDecoration::Off,
@@ -408,6 +412,19 @@ impl ConfigStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn screenshot_directory_migrates_and_round_trips() {
+        let mut config: Config = serde_json::from_str("{}").unwrap();
+        assert_eq!(config.screenshot_save_directory, None);
+        config.screenshot_save_directory = Some("C:\\截图 文件夹".into());
+        let restored: Config =
+            serde_json::from_str(&serde_json::to_string(&config).unwrap()).unwrap();
+        assert_eq!(
+            restored.screenshot_save_directory,
+            config.screenshot_save_directory
+        );
+    }
 
     #[test]
     fn older_configs_keep_lightweight_ocr_and_allow_independent_languages() {

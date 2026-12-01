@@ -35,7 +35,7 @@ test("new annotation defaults and every preset retain their screen size at every
     assert.deepEqual(sizes, createAnnotationSizes());
     assert.equal(arrowHeadSize, 16);
   }
-  assert.deepEqual(createAnnotationSizes(), {strokeWidth: 2, fontSize: 24, blockSize: 16});
+  assert.deepEqual(createAnnotationSizes(), {strokeWidth: 2, fontSize: 24, blockSize: 16, numberSize: 32});
 });
 
 test("arrow heads and strokes use the captured image size in both preview and export", () => {

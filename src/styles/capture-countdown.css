@@ -1,0 +1,9 @@
+.capture-countdown {
+  position: fixed;
+  bottom: 52px;
+  left: 50%;
+  z-index: 1100;
+  transform: translateX(-50%);
+}
+.capture-countdown[hidden] { display: none; }
+.capture-countdown > span { flex: 1; }

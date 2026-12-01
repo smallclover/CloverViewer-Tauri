@@ -42,7 +42,7 @@ test("cancellation from another pointer cannot interrupt an annotation drag or r
 });
 
 test("selection translates adjustable annotations from the final release as one edit",()=>{
-  for(const tool of ["rect","circle","arrow","text"]) {
+  for(const tool of ["rect","circle","arrow","text","number","highlight","redact"]) {
     const original=shape(tool),before=JSON.stringify(original),f=setup([original]);
     const point=tool==="circle"?{x:700,y:300}:original.start;
     f.selection.down(f.event(point.x,point.y));

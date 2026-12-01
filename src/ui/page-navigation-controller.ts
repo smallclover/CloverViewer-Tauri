@@ -82,9 +82,10 @@ export function createPageNavigationController(options: PageNavigationOptions) {
       if (history[index].page !== "viewer") return;
       history[index] = { page: "viewer", imageIndex };
     },
-    resetViewer: () => {
+    resetViewer: (imageIndex: number | null = null) => {
       history.splice(0, history.length, { page: "viewer", imageIndex: null });
-      index = 0;
+      if (imageIndex !== null) history.push({ page: "viewer", imageIndex });
+      index = history.length - 1;
       showCurrent();
     },
     back,

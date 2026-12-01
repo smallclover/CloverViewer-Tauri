@@ -42,7 +42,7 @@ export function matchesHotkey(event: KeyboardEvent, hotkey: ParsedHotkey): boole
 }
 
 type ScrollPhase = "idle" | "armed" | "capturing" | "done";
-type Action = "save" | "clipboard";
+type Action = "save" | "saveAs" | "clipboard";
 
 export function bindEditorShortcuts(options: {
   isTextEditing: () => boolean;
@@ -104,7 +104,18 @@ export function bindEditorShortcuts(options: {
       }
     }
     if (event.key === "Escape") options.onClose();
-    else if (event.key === "Enter" && options.getSelection()?.w) options.onExport("clipboard");
+    else if (
+      phase === "idle" &&
+      !event.isComposing &&
+      !event.defaultPrevented &&
+      !event.repeat &&
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      event.key.toLowerCase() === "s"
+    ) {
+      event.preventDefault();
+      if (options.getSelection()?.w) options.onExport(event.shiftKey ? "saveAs" : "save");
+    } else if (event.key === "Enter" && options.getSelection()?.w) options.onExport("clipboard");
     else if (
       matchesHotkey(
         event,

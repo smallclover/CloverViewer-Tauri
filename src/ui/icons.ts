@@ -14,6 +14,9 @@ export const UI_ICON_PATHS = {
   mosaic:
     '<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',
   text: '<path d="M5 5V3h14v2M12 3v18"/>',
+  number: '<circle cx="12" cy="12" r="9"/><path d="m10 9 2-2v10M9 17h6"/>',
+  highlight: '<path d="m8 14 7-10 5 4-8 9-4-3ZM4 21h16M5 17l3-3 4 3-4 2H5Z"/>',
+  redact: '<rect x="3" y="6" width="18" height="12" rx="1" fill="currentColor" stroke="none"/>',
   close: '<path d="m7 7 10 10M17 7 7 17"/>',
   linkOff: '<path d="M9 17H7A5 5 0 0 1 7 7M15 7h2a5 5 0 0 1 4 8M8 12h4M2 2l20 20"/>',
   refresh:

@@ -3,8 +3,8 @@ const test = require("node:test");
 const loadTs = require("./helpers/load-ts.cjs");
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-function fixture(api = {}, options = {}) {
-  const elements = new Map(), notices = [], writes = [], scales = [], translations = [];
+function fixture(api = {}, options = {}, dialog = {}) {
+  const elements = new Map(), notices = [], writes = [], scales = [], translations = [], copies = [];
   let config = {
     language: "Zh", theme: "dark", ui_scale: 100, zoom_sensitivity: 1,
     image_preview_strip_enabled: true, magnifier_enabled: true,
@@ -23,7 +23,10 @@ function fixture(api = {}, options = {}) {
     return elements.get(id);
   };
   const { createSettingsController } = loadTs("ui/settings-controller.ts", {
+    "@tauri-apps/plugin-dialog": dialog,
     "../api": {
+      getScreenshotSaveDirectory: async () => "D:/OneDrive/Desktop",
+      copyText: async value => copies.push(value),
       setConfig: async next => { writes.push(next); return next; },
       setDesktopPetScale: async scale => { scales.push(scale); },
       setLaunchOnStartup: async enabled => ({ ...config, launch_on_startup: enabled }),
@@ -44,8 +47,58 @@ function fixture(api = {}, options = {}) {
     toast: (message, kind) => notices.push({ message, kind }), ...options,
   });
   controller.open();
-  return { element, notices, writes, scales, translations, config: () => config };
+  return { element, notices, writes, scales, translations, copies, config: () => config };
 }
+
+test("screenshot save folder persists, cancel preserves it, and reset restores the default", async () => {
+  let selected = "C:/截图 目录";
+  const f = fixture({}, {}, {open: async () => selected});
+  f.element("choose-screenshot-directory").fire("click"); await flush();
+  assert.equal(f.config().screenshot_save_directory, selected);
+  assert.equal(f.element("screenshot-save-directory").title, selected);
+  assert.equal(f.element("screenshot-save-default").hidden, true);
+  assert.equal(f.element("reset-screenshot-directory").disabled, false);
+  const before = f.writes.length;
+  selected = null; f.element("choose-screenshot-directory").fire("click"); await flush();
+  assert.equal(f.writes.length, before);
+  assert.equal(f.config().screenshot_save_directory, "C:/截图 目录");
+  f.element("reset-screenshot-directory").fire("click"); await flush();
+  assert.equal(f.config().screenshot_save_directory, null);
+  assert.equal(f.element("screenshot-save-directory").title, "D:/OneDrive/Desktop");
+  assert.equal(f.element("screenshot-save-default").hidden, false);
+  assert.equal(f.element("reset-screenshot-directory").disabled, true);
+});
+
+test("failed folder persistence rolls back the displayed destination and re-enables the picker", async () => {
+  const f = fixture({setConfig: async () => { throw Error("denied"); }}, {}, {open: async () => "C:/new"});
+  f.element("choose-screenshot-directory").fire("click"); await flush();
+  assert.equal(f.config().screenshot_save_directory, undefined);
+  assert.equal(f.element("screenshot-save-directory").title, "D:/OneDrive/Desktop");
+  assert.equal(f.element("choose-screenshot-directory").disabled, false);
+  assert.equal(f.notices.at(-1).kind, "error");
+  assert.equal(f.notices.some(notice => notice.kind === "success"), false);
+});
+
+test("default save destination shows and copies the resolved Desktop path, including redirected desktops", async () => {
+  const f = fixture(); await flush();
+  assert.equal(f.element("screenshot-save-directory").title, "D:/OneDrive/Desktop");
+  assert.equal(f.element("screenshot-save-default").hidden, false);
+  f.element("copy-screenshot-directory").fire("click"); await flush();
+  assert.deepEqual(f.copies, ["D:/OneDrive/Desktop"]);
+  assert.equal(f.notices.at(-1).message, "toast.copiedPath");
+});
+
+test("a late default-directory lookup cannot replace or copy a newly chosen destination", async () => {
+  let resolve;
+  const pending = new Promise(done => { resolve = done; });
+  const f = fixture({getScreenshotSaveDirectory: () => pending}, {}, {open: async () => "E:/截图/自定义"});
+  assert.equal(f.element("copy-screenshot-directory").disabled, true);
+  f.element("choose-screenshot-directory").fire("click"); await flush();
+  resolve("D:/old-desktop"); await flush();
+  assert.equal(f.element("screenshot-save-directory").title, "E:/截图/自定义");
+  f.element("copy-screenshot-directory").fire("click"); await flush();
+  assert.deepEqual(f.copies, ["E:/截图/自定义"]);
+});
 
 test("ordinary settings save quietly and sliders persist only the released value", async () => {
   const f = fixture();

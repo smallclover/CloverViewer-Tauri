@@ -1,4 +1,5 @@
 import type { Tool } from "./geometry";
+import type { ScreenshotExportAction } from "../api";
 import { makeBtn, svgIcon } from "./icons";
 import { t } from "../i18n";
 import { SIZE_LABELS, SIZE_PRESETS, sizeKind } from "../image-editor/annotation-style";
@@ -12,7 +13,7 @@ export interface ToolbarOptions {
   onOcr: () => void;
   onReselect: () => void;
   onCancel: () => void;
-  onExport: (action: "clipboard" | "save" | "open") => void;
+  onExport: (action: ScreenshotExportAction) => void;
   onShare: () => void;
   onBeautify?: () => void;
   onColorChange: (color: string) => void;
@@ -41,6 +42,9 @@ const tools: { tool: Tool; icon: string; title: string }[] = [
   { tool: "pen", icon: "pen", title: "shot.pen" },
   { tool: "mosaic", icon: "mosaic", title: "shot.mosaic" },
   { tool: "text", icon: "text", title: "shot.text" },
+  { tool: "number", icon: "number", title: "shot.number" },
+  { tool: "highlight", icon: "highlight", title: "shot.highlight" },
+  { tool: "redact", icon: "redact", title: "shot.redact" },
 ];
 
 const palette = [
@@ -133,6 +137,11 @@ export function createToolbar(options: ToolbarOptions): ToolbarUi {
     options.onExport("save");
   });
   const share = makeBtn("share", "shot.share");
+  const saveAs = makeBtn("folder", "shot.saveAs");
+  saveAs.addEventListener("click", (event) => {
+    event.stopPropagation();
+    options.onExport("saveAs");
+  });
   share.addEventListener("click", (event) => {
     event.stopPropagation();
     options.onShare();
@@ -142,7 +151,7 @@ export function createToolbar(options: ToolbarOptions): ToolbarUi {
     event.stopPropagation();
     options.onExport("open");
   });
-  toolbar.append(reselect, cancel, share, save, open, copy);
+  toolbar.append(reselect, cancel, share, save, saveAs, open, copy);
 
   const colorPopup = document.createElement("div");
   colorPopup.className = "popup ui-interactive";
@@ -184,7 +193,7 @@ export function createToolbar(options: ToolbarOptions): ToolbarUi {
     widthPopup.classList.remove("open");
   }
   function setActionBusy(busy: boolean) {
-    for (const button of [ocr, copy, save, share, open, beautify, reselect, cancel])
+    for (const button of [ocr, copy, save, saveAs, share, open, beautify, reselect, cancel])
       button.disabled = busy;
   }
   function syncColor(color: string) {
@@ -195,13 +204,20 @@ export function createToolbar(options: ToolbarOptions): ToolbarUi {
     });
   }
   function syncSize() {
+    widthBtn.hidden = options.getTool() === "highlight" || options.getTool() === "redact";
     const kind = sizeKind(options.getTool());
     delete widthBtn.dataset.i18nTitle;
     delete widthBtn.dataset.i18nAriaLabel;
     widthBtn.title = t("shot.sizeValue", { name: t(SIZE_LABELS[kind]), value: options.getSize() });
     widthBtn.ariaLabel = widthBtn.title;
     sizeIcon.innerHTML = svgIcon(
-      kind === "fontSize" ? "text" : kind === "blockSize" ? "mosaic" : "width",
+      kind === "numberSize"
+        ? "number"
+        : kind === "fontSize"
+          ? "text"
+          : kind === "blockSize"
+            ? "mosaic"
+            : "width",
     );
     sizeValue.textContent = String(options.getSize());
     sizeHeading.dataset.i18n = SIZE_LABELS[kind];

@@ -1,4 +1,5 @@
-import { normRect, rotateVector, shapeBBox, type Pt, type Shape } from "./geometry";
+import { isBoxTool, normRect, rotateVector, shapeBBox, type Pt, type Shape } from "./geometry";
+import { drawFilledAnnotation } from "./filled-annotations";
 import { annotationFont, textFontSize } from "./annotation-style";
 
 function drawArrow(context: CanvasRenderingContext2D, start: Pt, end: Pt, size: number) {
@@ -24,7 +25,7 @@ export function drawAnnotation(context: CanvasRenderingContext2D, shape: Shape, 
   context.lineWidth = shape.strokeWidth * scale;
   context.lineCap = "round";
   context.lineJoin = "round";
-  const rotatedShape = (shape.tool === "rect" || shape.tool === "circle") && !!shape.rotation;
+  const rotatedShape = isBoxTool(shape.tool) && shape.tool !== "text" && !!shape.rotation;
   const bounds = rotatedShape
     ? normRect(
         { x: 0, y: 0 },
@@ -40,6 +41,11 @@ export function drawAnnotation(context: CanvasRenderingContext2D, shape: Shape, 
     context.rotate(((shape.rotation ?? 0) * Math.PI) / 180);
   }
   switch (shape.tool) {
+    case "number":
+    case "highlight":
+    case "redact":
+      drawFilledAnnotation(context, shape, bounds);
+      break;
     case "rect":
       context.strokeRect(bounds.x, bounds.y, bounds.w, bounds.h);
       break;

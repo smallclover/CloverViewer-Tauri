@@ -24,7 +24,7 @@ const {chromium}=require(process.env.CLOVER_PLAYWRIGHT_MODULE || "playwright");
    ctx.fillStyle="#111827";ctx.font="28px sans-serif";ctx.fillText("CloverViewer 图片美化测试",40,260);
    await api.saveEditedImage(sourcePath,c.toDataURL(),"png");
    await api.saveEditedImage(outputPath,c.toDataURL(),"png");
-   await (await import("/node_modules/@tauri-apps/api/event.js")).emitTo("main","open-image",{path:outputPath});
+   await (await import("/node_modules/@tauri-apps/api/event.js")).emitTo("main","tauri://drag-drop",{paths:[outputPath],position:{x:0,y:0}});
   },{sourcePath,outputPath});
   await main.locator("#single-img").waitFor({state:"visible"});
   await main.evaluate(()=>window.dispatchEvent(new KeyboardEvent("keydown",{key:"e",ctrlKey:true,bubbles:true})));

@@ -8,6 +8,11 @@ export type AppMenuAction =
   | "open-image"
   | "screenshot"
   | "scroll-screenshot"
+  | "capture-delay-3"
+  | "capture-delay-5"
+  | "capture-delay-10"
+  | "capture-last-region"
+  | "capture-cancel-delay"
   | "capture-settings"
   | "shortcuts"
   | "update";
@@ -44,6 +49,11 @@ const MENUS: { key: string; items: MenuEntry[] }[] = [
     items: [
       { key: "pet.menu.screenshot", action: "screenshot" },
       { key: "pet.menu.scrollScreenshot", action: "scroll-screenshot" },
+      { key: "capture.delay3", action: "capture-delay-3" },
+      { key: "capture.delay5", action: "capture-delay-5" },
+      { key: "capture.delay10", action: "capture-delay-10" },
+      { key: "capture.lastRegion", action: "capture-last-region" },
+      { key: "capture.cancelDelay", action: "capture-cancel-delay" },
       "separator",
       { key: "menu.captureSettings", action: "capture-settings", enabled: browsing },
     ],

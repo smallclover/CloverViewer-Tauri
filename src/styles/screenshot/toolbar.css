@@ -38,6 +38,7 @@
   background: var(--s-btn-hover-bg);
   color: var(--s-btn-hover-fg);
 }
+.toolbar button[hidden] { display: none; }
 .toolbar button:disabled { opacity: 0.5; cursor: wait; }
 .toolbar button:active:not(:disabled) {
   transform: scale(0.96);

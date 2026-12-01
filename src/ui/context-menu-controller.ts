@@ -14,6 +14,7 @@ interface ContextMenuControllerOptions {
   onCopyPath: (path: string) => void;
   onShare: (entry: ImageEntry) => void;
   hasOcrResult: (path: string) => boolean;
+  recognize: (entry: ImageEntry) => void;
   onOcrResult: (entry: ImageEntry) => void;
   onEdit: (entry: ImageEntry) => void;
   onProperties: (entry: ImageEntry) => void;
@@ -69,9 +70,9 @@ export function createContextMenuController(options: ContextMenuControllerOption
       "separator",
       { label: options.translate("ctx.share"), action: () => options.onShare(entry) },
       "separator",
-      ...(options.hasOcrResult(entry.path)
-        ? [{ label: options.translate("ctx.ocrResult"), action: () => options.onOcrResult(entry) }]
-        : []),
+      options.hasOcrResult(entry.path)
+        ? { label: options.translate("ctx.ocrResult"), action: () => options.onOcrResult(entry) }
+        : { label: options.translate("shot.ocr"), action: () => options.recognize(entry) },
       {
         label: options.translate("ctx.properties"),
         action: () => options.onProperties(entry),

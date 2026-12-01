@@ -31,7 +31,10 @@ import { createMagnifierVisibility } from "./screenshot/magnifier-visibility";
 import { placeScrollOverlay } from "./screenshot/overlay-layout";
 import { createHelpPanel } from "./screenshot/panels";
 import { createScreenshotActionController } from "./screenshot/screenshot-action-controller";
+import { chooseScreenshotSavePath } from "./screenshot/save-dialog";
+import type { ScreenshotExportAction } from "./api";
 import { createScreenshotLoadController } from "./screenshot/screenshot-load-controller";
+import { finishCaptureContext } from "./screenshot/capture-region";
 import {
   type LoadedScreenshotScreen,
   releaseScreenshotScreens,
@@ -274,6 +277,13 @@ root.prepend(editorRenderer.background);
 const editorPaint = createFrameUpdate(() => render());
 
 screenshotBeauty = createScreenshotBeauty({
+  getCaptureContext: () =>
+    finishCaptureContext(
+      screenshotLoadController.getCaptureId(),
+      editorSession.selection,
+      minX,
+      minY,
+    ),
   getDocument: () => editorSession.beauty,
   setDocument: (value, checkpoint = true) => {
     if (checkpoint) editorSession.checkpoint();
@@ -303,6 +313,14 @@ screenshotBeauty = createScreenshotBeauty({
 });
 
 screenshotActions = createScreenshotActionController({
+  getCaptureContext: () =>
+    finishCaptureContext(
+      screenshotLoadController.getCaptureId(),
+      editorSession.selection,
+      minX,
+      minY,
+    ),
+  chooseSavePath: chooseScreenshotSavePath,
   getOutputPng: screenshotBeauty.output,
   getSelection: () => editorSession.selection,
   getScreens: screenSources,
@@ -393,6 +411,7 @@ editorInput = createEditorInputController({
     color: editorSession.color,
     strokeWidth: editorSession.strokeWidth,
     mosaicWidth: sizes.blockSize,
+    numberSize: sizes.numberSize,
   }),
   getShapes: () => editorSession.shapes,
   getSelectedIndex: () => editorSession.selectedIndex,
@@ -481,7 +500,7 @@ bindEditorShortcuts({
 window.addEventListener("contextmenu", (e) => e.preventDefault());
 
 // 导出
-async function exportImage(action: "save" | "clipboard" | "open") {
+async function exportImage(action: ScreenshotExportAction) {
   await screenshotActions.exportImage(action);
 }
 
@@ -568,6 +587,9 @@ scrollController = createScrollCaptureController({
 });
 
 screenshotLoadController = createScreenshotLoadController({
+  setInitialSelection: (selection) => {
+    editorSession.selection = selection;
+  },
   root,
   canvas,
   resetSession: resetScreenshotSession,

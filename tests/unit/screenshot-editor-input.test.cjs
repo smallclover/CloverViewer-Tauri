@@ -59,6 +59,20 @@ test("a single mosaic click retains its round stamp in undo history", () => {
   assert.equal(shapes[0].points.length, 1);
 });
 
+test("number clicks and filled rectangles can be placed over existing annotations and undone", () => {
+  for (const tool of ["number", "highlight", "redact"]) {
+    const end = tool === "number" ? {x:50,y:50} : {x:150,y:150};
+    const {shapes, history} = draw(tool, end, [], true);
+    assert.equal(shapes.length, 2);
+    assert.equal(shapes[1].tool, tool);
+    if (tool === "number") {
+      assert.equal(shapes[1].number, 1);
+      assert.equal(shapes[1].end.x - shapes[1].start.x, 32);
+    }
+    assert.equal(history.undo(shapes).length, 1);
+  }
+});
+
 test("releasing horizontal, vertical and near-axis arrows retains them in undo history", () => {
   for (const end of [
     { x: 150, y: 50 }, { x: 10, y: 50 },
@@ -148,7 +162,7 @@ function hoverSetup(pick = async () => ({ x: -750, y: 40, width: 100, height: 12
     compilerOptions: { module: ts.ModuleKind.CommonJS },
   }).outputText, {
     exports,
-    require: (name) => require(`../../.unit-test-dist/compiled/screenshot/${name.slice(2)}.js`),
+    require: (name) => require(resolve(__dirname, "../../.unit-test-dist/compiled/screenshot", `${name}.js`)),
     performance: { now: () => now },
     setTimeout: (callback, delay) => {
       const id = ++timerId;

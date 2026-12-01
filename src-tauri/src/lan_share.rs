@@ -13,7 +13,6 @@ use axum::{
     Json, Router,
 };
 use base64::Engine;
-use image::{codecs::jpeg::JpegEncoder, GenericImageView};
 use qrcodegen::{QrCode, QrCodeEcc};
 use serde::Serialize;
 use std::{
@@ -244,17 +243,7 @@ pub async fn start_image_lan_share(
     let jpeg = crate::image_tasks::run(move || {
         let source = crate::image_io::read_pixels(&path, png.as_deref())
             .map_err(|e| format!("无法读取图片: {e}"))?;
-        let (width, height) = source.dimensions();
-        let preview = if width.max(height) > MAX_PREVIEW_EDGE {
-            source.thumbnail(MAX_PREVIEW_EDGE, MAX_PREVIEW_EDGE)
-        } else {
-            source
-        };
-        let mut jpeg = Vec::new();
-        JpegEncoder::new_with_quality(&mut jpeg, 90)
-            .encode_image(&preview)
-            .map_err(|e| format!("无法生成分享预览图: {e}"))?;
-        Ok(jpeg)
+        crate::image_io::jpeg_on_white(source, Some(MAX_PREVIEW_EDGE))
     })
     .await?;
     start_share(

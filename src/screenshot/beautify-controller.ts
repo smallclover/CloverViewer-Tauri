@@ -1,4 +1,9 @@
-import { finishScreenshot, getBeautifyLibrary, type BeautifyDocument } from "../api";
+import {
+  finishScreenshot,
+  getBeautifyLibrary,
+  type BeautifyDocument,
+  type ScreenshotFinishContext,
+} from "../api";
 import { cloneBeauty } from "../image-beautify/model";
 import { allBuiltinPresets } from "../image-beautify/presets";
 import { composeBeauty } from "../image-beautify/renderer";
@@ -15,6 +20,7 @@ export function createScreenshotBeauty(options: {
   changed: () => void;
   fail: (message: string) => void;
   setBusy: (busy: boolean) => void;
+  getCaptureContext?: () => ScreenshotFinishContext | undefined;
 }) {
   let generation = 0,
     time = new Date(),
@@ -23,7 +29,7 @@ export function createScreenshotBeauty(options: {
   const error = (value: unknown) => {
     const message = value instanceof Error ? value.message : String(value);
     options.fail(
-      message.startsWith("beautify.")
+      message.startsWith("beautify.") || message.startsWith("capture.")
         ? options.t(message)
         : options.t("beautify.failed", { msg: message }),
     );
@@ -60,6 +66,7 @@ export function createScreenshotBeauty(options: {
         await ready;
         if (current !== generation) return;
         options.prepare();
+        const captureContext = options.getCaptureContext?.();
         source = options.compose(true);
         checkBeautySize(source.width, source.height);
         const context = {
@@ -68,7 +75,16 @@ export function createScreenshotBeauty(options: {
         };
         const png = await selectionCanvasToBase64(source);
         if (current !== generation) return;
-        await finishScreenshot("open", png, undefined, false, undefined, context);
+        await finishScreenshot(
+          "open",
+          png,
+          undefined,
+          false,
+          undefined,
+          context,
+          undefined,
+          captureContext,
+        );
       } catch (e) {
         if (source) source.width = source.height = 0;
         if (current === generation) error(e);

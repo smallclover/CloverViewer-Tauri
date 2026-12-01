@@ -48,6 +48,8 @@ export interface AppConfig {
   /** 默认关闭；开启后滚动截图面板才显示“自动滚动（试验）”。 */
   experimental_auto_scroll: boolean;
   screenshot_hides_main_window: boolean;
+  /** null keeps the default Desktop destination. Shared by normal and scrolling captures. */
+  screenshot_save_directory: string | null;
   /** 是否显示独立透明窗口中的桌面小宠物。 */
   desktop_pet_enabled: boolean;
   /** 桌宠相对于 360×540 标准窗口的缩放百分比（60–200）。 */
@@ -202,7 +204,23 @@ export interface ActiveHotkeys {
 export const getActiveHotkeys = () => invoke<ActiveHotkeys>("get_active_hotkeys");
 
 /** 顶部菜单与托盘共用原有截图入口。 */
-export const startCapture = (scroll = false) => invoke<void>("start_capture", { scroll });
+export const startCapture = (
+  scroll = false,
+  delaySeconds: 0 | 3 | 5 | 10 = 0,
+  repeatLastRegion = false,
+) => invoke<void>("start_capture", { scroll, delaySeconds, repeatLastRegion });
+export interface CaptureCountdown {
+  revision: number;
+  remaining_seconds: number | null;
+}
+export const getCaptureCountdown = () => invoke<CaptureCountdown>("get_capture_countdown");
+export const cancelCaptureCountdown = () => invoke<void>("cancel_capture_countdown");
+export const captureCountdownHidden = (revision: number) =>
+  invoke<void>("capture_countdown_hidden", { revision });
+export const listenCaptureCountdown = (handler: (status: CaptureCountdown) => void) =>
+  listen<CaptureCountdown>("capture-countdown", (event) => handler(event.payload));
+export const listenCaptureError = (handler: (message: string) => void) =>
+  listen<string>("capture-error", (event) => handler(event.payload));
 export interface TrayAction {
   action: "settings";
 }
@@ -281,6 +299,8 @@ export const setScrollCaptureHotkey = (hotkey: string) =>
   invoke<void>("set_scroll_capture_hotkey", { hotkey });
 
 export const listImages = (dir: string) => invoke<ImageEntry[]>("list_images", { dir });
+export const inspectImagePath = (path: string) =>
+  invoke<ImageEntry | null>("inspect_image_path", { path });
 
 export const readImageData = (path: string) => invoke<string>("read_image_data", { path });
 
@@ -314,6 +334,7 @@ export interface ScreenData {
 export interface ScreenshotData {
   /** 标识本次截图的那批 RGBA 帧（取帧与关闭都靠它校验，避免领错会话）。 */
   capture_id: number;
+  initial_selection?: ScreenshotRegion | null;
   min_x: number;
   min_y: number;
   total_width: number;
@@ -322,6 +343,18 @@ export interface ScreenshotData {
   monitor_info: MonitorInfo[];
   /** 截图打开时的鼠标虚拟桌面物理坐标，用于将普通截图提示放到当前屏。 */
   cursor: { x: number; y: number } | null;
+}
+
+/** Virtual desktop physical pixels, including negative monitor coordinates. */
+export interface ScreenshotRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+export interface ScreenshotFinishContext {
+  capture_id: number;
+  region: ScreenshotRegion;
 }
 
 export interface MonitorInfo {
@@ -363,6 +396,10 @@ export const takeScrollStartMode = () => invoke<boolean>("take_scroll_start_mode
 export const closeScreenshot = (completed = false, captureId?: number) =>
   invoke<void>("close_screenshot", { completed, captureId });
 
+export type ScreenshotExportAction = "save" | "saveAs" | "clipboard" | "open";
+
+export const getScreenshotSaveDirectory = () => invoke<string>("screenshot_save_directory");
+
 export const finishScreenshot = (
   action: "save" | "clipboard" | "open",
   png: string,
@@ -370,6 +407,8 @@ export const finishScreenshot = (
   deferClose = false,
   ocrDocument?: OcrDocument,
   editContext?: ScreenshotEditContext,
+  savePath?: string,
+  captureContext?: ScreenshotFinishContext,
 ) =>
   invoke<void>("finish_screenshot", {
     req: {
@@ -379,6 +418,9 @@ export const finishScreenshot = (
       ocr_document: ocrDocument,
       defer_close: deferClose,
       edit_context: editContext,
+      save_path: savePath,
+      capture_id: captureContext?.capture_id,
+      region: captureContext?.region,
     },
   });
 
@@ -395,9 +437,18 @@ export interface OpenImagePayload {
   edit_context?: ScreenshotEditContext | null;
 }
 
-export const listenOpenImage = (
-  handler: (payload: OpenImagePayload) => void,
-): Promise<UnlistenFn> => listen<OpenImagePayload>("open-image", (event) => handler(event.payload));
+export const acknowledgeOpenImage = (path: string, opened: boolean) =>
+  invoke<void>("acknowledge_open_image", { path, opened });
+
+export async function listenOpenImage(handler: (payload: OpenImagePayload) => Promise<void>) {
+  const receive = async () => {
+    const payload = await invoke<OpenImagePayload | null>("take_pending_open_image");
+    if (payload) await handler(payload);
+  };
+  const stop = await listen("open-image", receive, { target: "main" });
+  await receive();
+  return stop;
+}
 
 export type EditedImageFormat = "png" | "jpeg" | "webp";
 
@@ -478,6 +529,8 @@ export interface OcrDocument {
   lines: OcrLine[];
 }
 export const ocrImageDocument = (png: string) => invoke<OcrDocument>("ocr_image_document", { png });
+export const ocrFileDocument = (path: string, png?: string) =>
+  invoke<OcrDocument>("ocr_image_document", { path, png });
 
 export interface OcrModelStatus {
   supported: boolean;
@@ -547,7 +600,7 @@ export interface ScrollCaptureProgress {
   width: number;
   height: number;
   method: string | null;
-  message: string | null;
+  message: { key: string; args?: Record<string, string | number> } | null;
   /** true = 鼠标穿透至目标窗口；此时 Enter 完成并预览，Esc 取消。 */
   input_passthrough: boolean;
   /** 累积长图的缩略预览（data URL） */

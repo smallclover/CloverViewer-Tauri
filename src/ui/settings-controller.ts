@@ -16,6 +16,7 @@ import { setAnimatedVisibility, type ToastKind } from "./presentation";
 import { createSelectControl } from "./select-control";
 import { createSettingsNavigation } from "./settings-navigation";
 import { createOcrSettingsController } from "./ocr-settings-controller";
+import { createScreenshotSaveSettings } from "./screenshot-save-settings";
 import { createUpdateController } from "./update-controller";
 import { createUpdateStatusView } from "./update-status-view";
 
@@ -150,6 +151,7 @@ export function createSettingsController(options: SettingsControllerOptions) {
     translate: options.translate,
     toast: options.toast,
   });
+  const screenshotSave = createScreenshotSaveSettings({ ...options, save });
   const close = () => {
     ocr.close();
     for (const select of selects) select.close();
@@ -173,6 +175,7 @@ export function createSettingsController(options: SettingsControllerOptions) {
   };
   const fillValues = (config: AppConfig) => {
     ocr.fillValues(config);
+    screenshotSave.fillValues(config);
     language.value = config.language;
     theme.value = config.theme;
     uiScale.value = String(config.ui_scale);
@@ -264,6 +267,8 @@ export function createSettingsController(options: SettingsControllerOptions) {
     options.applyI18n();
     updateStatus.render();
     ocr.render();
+    const current = options.getConfig();
+    if (current) screenshotSave.fillValues(current);
     // 文案换了语言，分组标题与描述都要跟着重算。
     render();
     if (!updateOverlay.classList.contains("hidden") && !updateNotes.dataset.hasNotes) {

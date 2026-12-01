@@ -11,7 +11,20 @@ export interface Rect {
   h: number;
 }
 
-export type Tool = "rect" | "circle" | "arrow" | "pen" | "mosaic" | "text";
+export type Tool =
+  | "rect"
+  | "circle"
+  | "arrow"
+  | "pen"
+  | "mosaic"
+  | "text"
+  | "number"
+  | "highlight"
+  | "redact";
+
+export function isBoxTool(tool: Tool) {
+  return tool !== "arrow" && tool !== "pen" && tool !== "mosaic";
+}
 
 export interface Shape {
   tool: Tool;
@@ -24,6 +37,8 @@ export interface Shape {
   /** 箭头头部长度（原图像素），缺省时按线粗推导。 */
   arrowHeadSize?: number;
   text?: string;
+  /** Stable step label; deleting another badge does not renumber this one. */
+  number?: number;
   /** 标注选框的顺时针角度；文字、矩形和椭圆绘制时也使用此局部角度。 */
   rotation?: number;
   /** 固定的旋转支点（原图像素）；不会随包围框变化重算。 */
@@ -41,17 +56,14 @@ export function normRect(a: Pt, b: Pt): Rect {
 }
 
 export function shapeBBox(shape: Shape): Rect {
-  if (
-    (shape.tool === "text" || shape.tool === "rect" || shape.tool === "circle") &&
-    shape.rotation
-  ) {
+  if (isBoxTool(shape.tool) && shape.rotation) {
     const delta = rotateVector(
       { x: shape.end.x - shape.start.x, y: shape.end.y - shape.start.y },
       -shape.rotation,
     );
     const corner = rotateVector({ x: delta.x, y: 0 }, shape.rotation);
     const other = rotateVector({ x: 0, y: delta.y }, shape.rotation);
-    if (shape.tool === "circle") {
+    if (shape.tool === "circle" || shape.tool === "number") {
       const angle = (shape.rotation * Math.PI) / 180;
       const a = delta.x / 2,
         b = delta.y / 2;
@@ -140,10 +152,7 @@ export function distToSegment(point: Pt, start: Pt, end: Pt): number {
 }
 
 export function isShapeHit(shape: Shape, point: Pt, tolerance: number): boolean {
-  if (
-    (shape.tool === "text" || shape.tool === "rect" || shape.tool === "circle") &&
-    shape.rotation
-  ) {
+  if (isBoxTool(shape.tool) && shape.rotation) {
     const localPoint = rotateVector(
       { x: point.x - shape.start.x, y: point.y - shape.start.y },
       -shape.rotation,

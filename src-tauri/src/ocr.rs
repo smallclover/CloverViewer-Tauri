@@ -126,35 +126,32 @@ mod real_tests {
 
 #[tauri::command]
 pub async fn ocr_image(app: tauri::AppHandle, png: String) -> Result<String, String> {
-    use tauri::Manager;
-    let config = app.state::<crate::config::ConfigStore>().snapshot();
-    tauri::async_runtime::spawn_blocking(move || {
-        recognize(
-            decode_png(&png)?,
-            config.ocr_engine,
-            config.ocr_language,
-            config.language,
-        )
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map(|result| result.text)
+    ocr_image_document(app, Some(png), None)
+        .await
+        .map(|doc| doc.text)
 }
 
 #[tauri::command]
-pub async fn ocr_image_document(app: tauri::AppHandle, png: String) -> Result<OcrDocument, String> {
+pub async fn ocr_image_document(
+    app: tauri::AppHandle,
+    png: Option<String>,
+    path: Option<String>,
+) -> Result<OcrDocument, String> {
     use tauri::Manager;
     let config = app.state::<crate::config::ConfigStore>().snapshot();
-    tauri::async_runtime::spawn_blocking(move || {
+    crate::image_tasks::run(move || {
+        let image = match path {
+            Some(path) => crate::image_io::read_pixels(&path, png.as_deref())?,
+            None => decode_png(png.as_deref().ok_or("Missing OCR image")?)?,
+        };
         recognize(
-            decode_png(&png)?,
+            image,
             config.ocr_engine,
             config.ocr_language,
             config.language,
         )
     })
     .await
-    .map_err(|e| e.to_string())?
 }
 
 #[cfg(windows)]

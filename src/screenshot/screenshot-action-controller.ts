@@ -1,11 +1,12 @@
 import { ocrErrorMessage } from "../ui/ocr-error";
 import {
-  closeScreenshot,
   finishScreenshot,
   ocrImageDocument,
   startLanShare,
   stopLanShare,
   type LanShareInfo,
+  type ScreenshotExportAction,
+  type ScreenshotFinishContext,
 } from "../api";
 import type { Rect, Shape } from "./geometry";
 import { selectionToPngBase64 } from "./selection-image";
@@ -22,6 +23,8 @@ interface ScreenshotActionControllerOptions {
   showNotice: (message: string, kind: "progress" | "success" | "error") => void;
   showLanShare: (info: LanShareInfo) => void;
   getOutputPng?: () => Promise<string>;
+  chooseSavePath: () => Promise<string | null>;
+  getCaptureContext?: () => ScreenshotFinishContext | undefined;
 }
 
 /** 只负责常规截图导出与 OCR，不持有编辑器状态或界面布局。 */
@@ -30,7 +33,9 @@ export function createScreenshotActionController(options: ScreenshotActionContro
   let generation = 0;
   const errorText = (error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
-    return message.startsWith("beautify.") ? options.translate(message) : String(error);
+    return message.startsWith("beautify.") || message.startsWith("capture.")
+      ? options.translate(message)
+      : String(error);
   };
 
   const validSelection = () => {
@@ -38,23 +43,23 @@ export function createScreenshotActionController(options: ScreenshotActionContro
     return selection && selection.w > 0 && selection.h > 0 ? selection : null;
   };
 
-  const exportImage = async (action: "save" | "clipboard" | "open") => {
+  const exportImage = async (action: ScreenshotExportAction) => {
     const selection = validSelection();
     if (!selection || busy) return;
     busy = true;
     const current = generation;
+    const captureContext = options.getCaptureContext?.();
     options.setActionBusy(true);
-    options.showNotice(
-      options.translate(
-        action === "save"
-          ? "shot.saving"
-          : action === "clipboard"
-            ? "shot.copying"
-            : "shot.openingViewer",
-      ),
-      "progress",
-    );
+    const saving = action === "save" || action === "saveAs";
     try {
+      const path = action === "saveAs" ? await options.chooseSavePath() : undefined;
+      if (path === null || current !== generation) return;
+      options.showNotice(
+        options.translate(
+          saving ? "shot.saving" : action === "clipboard" ? "shot.copying" : "shot.openingViewer",
+        ),
+        "progress",
+      );
       const png = await (options.getOutputPng?.() ??
         selectionToPngBase64({
           selection,
@@ -64,19 +69,21 @@ export function createScreenshotActionController(options: ScreenshotActionContro
           },
         }));
       if (current !== generation) return;
-      await finishScreenshot(action, png, undefined, action !== "open");
-      if (current !== generation || action === "open") return;
-      options.showNotice(
-        options.translate(action === "save" ? "shot.saveSuccess" : "shot.copySuccess"),
-        "success",
+      await finishScreenshot(
+        action === "saveAs" ? "save" : action,
+        png,
+        undefined,
+        false,
+        undefined,
+        undefined,
+        path,
+        captureContext,
       );
-      await new Promise<void>((resolve) => window.setTimeout(resolve, 550));
-      if (current === generation) await closeScreenshot(true);
     } catch (error) {
       if (current !== generation) return;
       options.showNotice(
         options.translate(
-          action === "save"
+          saving
             ? "shot.saveFailed"
             : action === "clipboard"
               ? "shot.copyFailed"
@@ -99,12 +106,22 @@ export function createScreenshotActionController(options: ScreenshotActionContro
 
     busy = true;
     const current = generation;
+    const captureContext = options.getCaptureContext?.();
     options.setActionBusy(true);
     options.setOcrBusy(true);
     options.showNotice(options.translate("shot.ocrRecognizing"), "progress");
     try {
-      // OCR 使用未叠加标注的选区，同样的像素会在查看器中打开。
-      const png = await selectionToPngBase64({ selection, screens: options.getScreens() });
+      // Recognize the same masked pixels that will be opened in the viewer.
+      const png = await selectionToPngBase64({
+        selection,
+        screens: options.getScreens(),
+        drawAnnotations: (context) => {
+          for (const shape of options.getShapes()) {
+            if (shape.tool === "redact" || shape.tool === "mosaic")
+              options.drawShape(context, shape);
+          }
+        },
+      });
       if (current !== generation) return;
       const result = await ocrImageDocument(png);
       const text = result.text.trim();
@@ -114,11 +131,22 @@ export function createScreenshotActionController(options: ScreenshotActionContro
         return;
       }
       options.showNotice(options.translate("shot.ocrOpeningViewer"), "progress");
-      await finishScreenshot("open", png, text, false, result);
+      await finishScreenshot(
+        "open",
+        png,
+        text,
+        false,
+        result,
+        undefined,
+        undefined,
+        captureContext,
+      );
     } catch (error) {
       if (current !== generation) return;
       options.showNotice(
-        options.translate("shot.ocrFailed", { msg: ocrErrorMessage(error, options.translate) }),
+        options.translate("shot.ocrFailed", {
+          msg: ocrErrorMessage(errorText(error), options.translate),
+        }),
         "error",
       );
     } finally {

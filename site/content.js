@@ -38,8 +38,8 @@ export const translations = {
     viewTag: "PNG / JPEG / GIF / BMP / WebP / TIFF / AVIF",
     editTitle: "留住画面，也留下重点。",
     editBody:
-      "多屏截图与标注，工具栏留在选区所在屏幕，窄屏自动换行；增减显示器后重新准备覆盖窗。选区确定后放大镜隐藏，按住 Alt 临时显示。图形和文字可移动、旋转，裁剪可应用或取消，支持撤销与安全保存。",
-    editTag: "截图 · 裁切 · 标注 · 导出",
+      "多屏截图支持延时、复用上次选区和另存为 PNG。用连续编号、矩形高亮或实色遮盖说明重点，也能为截图和本地图片添加相框、背景与水印。",
+    editTag: "截图 · 标注 · 相框 · 水印",
     scrollTitle: "一屏装不下，就继续滚动。",
     scrollBody:
       "框选区域，按自己的节奏滚动。Enter 完成拼接并预览，Esc 取消并丢弃；预览后可复制、保存或在查看器中打开。",
@@ -49,7 +49,7 @@ export const translations = {
     scrollStep2: "滚动内容",
     scrollStep3: "保存长图",
     ocrTitle: "让文字走出图片。",
-    ocrBody: "默认 Windows OCR，可选下载 PP-OCRv5。结果按段落或行分块，支持原图联动、多选、逐段修改及复制所选；可整理段落或保留换行。中英日文字均在本机识别，模型不捆绑安装包。",
+    ocrBody: "通过截图工具栏或本地图片的右键菜单识别文字。中英日识别均在本机运行，默认使用 Windows OCR，可选下载 PP-OCRv5。识别结果按段落或行分块，可在原图选择、逐段修改与复制。",
     ocrSample: "把灵感留在眼前。",
     ocrResult: "识别结果",
     ocrTag: "中文 / English / 日本語",
@@ -157,8 +157,8 @@ export const translations = {
     viewTag: "PNG / JPEG / GIF / BMP / WebP / TIFF / AVIF",
     editTitle: "Keep the picture. Make the point.",
     editBody:
-      "Capture and annotate across monitors. The toolbar stays on the selected monitor and wraps on narrow screens; the overlay is rebuilt after displays change. Hold Alt for the magnifier after selection. Move or rotate shapes and text, apply or cancel crop drafts, undo edits and save safely.",
-    editTag: "CAPTURE · CROP · ANNOTATE · EXPORT",
+      "Capture across monitors with a countdown, reuse the last selection, or save as PNG. Add numbered markers, rectangular highlights and solid redactions. Apply frames, backgrounds and watermarks to screenshots and local images.",
+    editTag: "CAPTURE · ANNOTATE · FRAMES · WATERMARKS",
     scrollTitle: "When one screen isn't enough.",
     scrollBody:
       "Select an area and scroll at your own pace. Enter finishes stitching and opens the preview; Esc cancels and discards it. Then copy, save or open the result in the viewer.",
@@ -169,7 +169,7 @@ export const translations = {
     scrollStep3: "Save the capture",
     ocrTitle: "Free the words from the image.",
     ocrBody:
-      "Use Windows OCR or download optional PP-OCRv5 components. Read results by paragraph or line, select blocks on the image, edit a paragraph, and copy selected text with joined paragraphs or original line breaks. Chinese, English and Japanese recognition runs locally; models are not bundled.",
+      "Recognize text from the screenshot toolbar or a local image’s context menu. Windows OCR and optional PP-OCRv5 recognize Chinese, English and Japanese on your device. View results by paragraph or line, select text on the image, and edit or copy it.",
     ocrSample: "Keep inspiration in sight.",
     ocrResult: "Recognized text",
     ocrTag: "中文 / English / 日本語",
@@ -281,8 +281,8 @@ export const translations = {
     viewTag: "PNG / JPEG / GIF / BMP / WebP / TIFF / AVIF",
     editTitle: "画面を残して、要点を伝える。",
     editBody:
-      "複数画面の撮影と注釈に対応。ツールバーは選択範囲のある画面内に収まり、狭い画面では折り返します。画面変更後は撮影ウィンドウを再作成。範囲確定後は Alt 長押しで拡大鏡を表示し、図形や文字の移動・回転、トリミング、取り消しと安全な保存ができます。",
-    editTag: "キャプチャ · 切り抜き · 注釈 · 出力",
+      "複数画面の撮影、タイマー撮影、前回の範囲の再利用、PNG での名前を付けて保存に対応。連番、矩形ハイライト、塗りつぶしで注釈を付け、撮影画像やローカル画像にフレーム、背景、透かしを追加できます。",
+    editTag: "キャプチャ · 注釈 · フレーム · 透かし",
     scrollTitle: "一画面で足りなければ、スクロール。",
     scrollBody:
       "範囲を選び、自分のペースでスクロール。Enterで結合を完了してプレビュー、Escでキャンセルして破棄。結果はコピー・保存・ビューアで開けます。",
@@ -293,7 +293,7 @@ export const translations = {
     scrollStep3: "長い画像を保存",
     ocrTitle: "画像の文字を、そのまま使う。",
     ocrBody:
-      "標準の Windows OCR と任意取得の PP-OCRv5 に対応。結果を段落・行ごとに表示し、画像と連動する複数選択、段落編集、選択部分のコピーができます。段落整形と改行保持を切り替えられ、日本語・英語・中国語を端末内で認識。モデルは同梱しません。",
+      "撮影ツールバーやローカル画像の右クリックメニューから文字を認識できます。Windows OCR と任意取得の PP-OCRv5 は、日本語・英語・中国語を端末内で認識します。結果は段落や行ごとに表示でき、画像上で選択して編集やコピーができます。",
     ocrSample: "ひらめきを、いつも目の前に。",
     ocrResult: "認識結果",
     ocrTag: "中文 / English / 日本語",

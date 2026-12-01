@@ -362,6 +362,8 @@ export function createImageEditorController(options: ImageEditorControllerOption
     host: window,
     isEnabled: () => !!image,
     getTool: () => tool,
+    getShapes: () => shapes,
+    getBounds: () => crop,
     getPoint: displayPoint,
     getStyle: () => ({ color: color.value, ...drawingSizes() }),
     requestPaint: () => paint.push(undefined),

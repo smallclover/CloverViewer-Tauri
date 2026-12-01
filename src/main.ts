@@ -1,4 +1,5 @@
 import { createThemeController } from "./ui/theme-controller";
+import { bindCaptureCountdown } from "./ui/capture-countdown";
 import "./styles.css";
 import { applyI18n, setLang, t } from "./i18n";
 import { open } from "@tauri-apps/plugin-dialog";
@@ -26,6 +27,7 @@ import { createImageOcrController } from "./viewer/image-ocr-controller";
 import { createImageEditorController } from "./viewer/image-editor-controller";
 import { createSingleImageController } from "./viewer/single-image-controller";
 import { createSingleImagePresenter } from "./viewer/single-image-presenter";
+import { createFileOcr } from "./viewer/file-ocr";
 import { createViewerSession } from "./viewer/viewer-session";
 import { createViewerPanels } from "./viewer/viewer-panels";
 import {
@@ -46,6 +48,8 @@ import {
   getImageInfo,
   getThumbnail,
   listImages,
+  inspectImagePath,
+  ocrFileDocument,
   listenTrayAction,
   openContainingFolder,
   prepareScreenshotWindow,
@@ -55,6 +59,7 @@ import {
   startImageLanShare,
   stopLanShare,
   startCapture,
+  cancelCaptureCountdown,
 } from "./api";
 
 // ---------- 状态 ----------
@@ -242,18 +247,31 @@ const navigationGuard = createNavigationGuard(() =>
 );
 const directoryLoader = createDirectoryLoader({
   load: listImages,
+  inspect: inspectImagePath,
+  showFile: async (dir, entry) => {
+    replaceDirectory(dir, [entry], 0);
+    return singleImagePresenter.whenReady();
+  },
+  addSiblings: (entries) => {
+    const active = viewerSession.images[viewerSession.activeIndex];
+    if (active) {
+      const index = entries.findIndex((entry) => entry.path === active.path);
+      if (index < 0) entries.push(active);
+      else if (entries[index].modified === active.modified && entries[index].size === active.size)
+        entries[index] = active;
+    }
+    sortAndRemapHistory(entries);
+    if (viewerSession.viewMode === "grid") gridController.renderGrid();
+    updateNavButtons();
+    applyImagePreviewStripState();
+  },
   commit: (dir, entries, refresh) => {
     if (refresh && viewerSession.currentDir === dir) {
-      const previous = viewerSession.images.map((image) => image.path);
       const oldIndex = viewerSession.activeIndex;
       const scrollTop = gridView.scrollTop;
-      gridController.sortCurrentImages(entries);
+      sortAndRemapHistory(entries);
       if (viewerSession.viewMode === "single" && viewerSession.activeIndex < 0 && entries.length)
         viewerSession.activeIndex = Math.min(Math.max(oldIndex, 0), entries.length - 1);
-      pageNavigation.remapImages(
-        previous,
-        viewerSession.images.map((image) => image.path),
-      );
       imageSource.clear();
       singleImagePresenter.clear();
       imagePreviewStripController.clear();
@@ -270,49 +288,45 @@ const directoryLoader = createDirectoryLoader({
       refreshStatus();
       return;
     }
-    viewerSession.setDirectory(dir, entries);
-    gridController.sortCurrentImages();
-    imageSource.clear();
-    singleImagePresenter.clear();
-    imagePreviewStripController.clear();
-    gridController.clearThumbnails();
-    renderBreadcrumb();
-    if (entries.length === 0) {
-      toast(t("toast.noImages"));
-    }
-    pageNavigation.resetViewer();
-    refreshStatus();
+    replaceDirectory(dir, entries);
   },
   onError: (error) => toast(t("toast.openFailed", { msg: String(error) }), "error"),
 });
-async function openDirectory(dir: string) {
+function sortAndRemapHistory(entries: ImageEntry[]) {
+  const previous = viewerSession.images.map((entry) => entry.path);
+  gridController.sortCurrentImages(entries);
+  pageNavigation.remapImages(
+    previous,
+    viewerSession.images.map((entry) => entry.path),
+  );
+}
+
+function replaceDirectory(dir: string, entries: ImageEntry[], imageIndex: number | null = null) {
+  viewerSession.setDirectory(dir, entries);
+  gridController.sortCurrentImages();
+  imageSource.clear();
+  singleImagePresenter.clear();
+  imagePreviewStripController.clear();
+  gridController.clearThumbnails();
+  renderBreadcrumb();
+  if (entries.length === 0) {
+    toast(t("toast.noImages"));
+  }
+  pageNavigation.resetViewer(imageIndex);
+  refreshStatus();
+}
+
+async function guardedOpen(open: () => Promise<boolean>) {
   let opened = false;
   await navigationGuard.run(async () => {
     imageEditor.cancelPendingOpen();
-    opened = await directoryLoader.open(dir);
+    opened = await open();
   });
   return opened;
 }
 
-async function openFileOrFolder(path: string) {
-  // 拖入的可能是文件（取其所在目录）或目录
-  const normalized = path.replace(/\\/g, "/");
-  const isFile = /\.(png|jpe?g|bmp|gif|webp|tiff?|avif)$/i.test(normalized);
-  if (!isFile) {
-    return openDirectory(normalized);
-  }
-  const lastSlash = normalized.lastIndexOf("/");
-  if (lastSlash <= 0) return;
-  const dir =
-    normalized.slice(0, lastSlash) + (lastSlash === 2 && normalized[1] === ":" ? "/" : "");
-  if (!(await openDirectory(dir))) return false;
-  const idx = viewerSession.images.findIndex(
-    (img) => img.path.replace(/\\/g, "/").toLowerCase() === normalized.toLowerCase(),
-  );
-  if (idx < 0) return false;
-  openImageDetails(idx);
-  return true;
-}
+const openDirectory = (dir: string) => guardedOpen(() => directoryLoader.open(dir));
+const openFileOrFolder = (path: string) => guardedOpen(() => directoryLoader.openPath(path));
 
 // ---------- 网格视图（窗口化虚拟滚动） ----------
 const gridController = createGridController({
@@ -355,6 +369,7 @@ function applyImagePreviewStripState() {
 }
 
 function showGrid() {
+  fileOcr.cancel();
   imageEditor.cancelPendingOpen();
   singleImagePresenter.cancel();
   imagePanels.closeTransient();
@@ -402,10 +417,27 @@ const {
   openOcr: openImageOcr,
 } = imagePanels;
 
+function displayedEntry() {
+  return viewerSession.images.find((entry) => entry.path === singleImg.dataset.imagePath);
+}
+
+const fileOcr = createFileOcr({
+  recognize: async (path) => ocrFileDocument(path, await imagePixels(path)),
+  displayed: displayedEntry,
+  show: (entry) =>
+    openImageDetails(viewerSession.images.findIndex((item) => item.path === entry.path)),
+  ready: singleImagePresenter.whenReady,
+  setResult: imageOcrController.setResult,
+  openResult: openImageOcr,
+  translate: t,
+  toast,
+});
+
 // ---------- 单图视图 ----------
 function showSingle(index: number) {
   if (index < 0 || index >= viewerSession.images.length) return;
   imageEditor.cancelPendingOpen();
+  fileOcr.cancel();
   const entering = viewerSession.viewMode !== "single" || singleView.classList.contains("hidden");
   gridController.pauseThumbnails();
   viewerSession.activeIndex = index;
@@ -441,10 +473,13 @@ function openImageDetails(index: number) {
 }
 
 async function enterEdit(
-  entry = viewerSession.images[viewerSession.activeIndex],
+  entry = viewerSession.viewMode === "single"
+    ? displayedEntry()
+    : viewerSession.images[viewerSession.activeIndex],
   editContext?: ScreenshotEditContext,
 ) {
   if (!entry) return false;
+  fileOcr.cancel();
   directoryLoader.cancel();
   try {
     const opened = await imageEditor.open(
@@ -677,9 +712,9 @@ navPrev.addEventListener("click", () => navigate(-1));
 navNext.addEventListener("click", () => navigate(1));
 
 // ---------- 无边框窗口控制 ----------
-bindWindowChrome(async () => {
-  if (config?.minimize_on_close) return false;
-  return navigationGuard.run(() => {});
+bindWindowChrome();
+void listenExitRequested(() => {
+  void navigationGuard.run(quitApp);
 });
 
 // ---------- 自定义右键菜单（接管 WebView 默认菜单） ----------
@@ -708,7 +743,8 @@ createContextMenuController({
   stage: imgStage,
   isSingleView: () => viewerSession.viewMode === "single",
   getImageAt: (index) => viewerSession.images[index],
-  getActiveImage: () => viewerSession.images[viewerSession.activeIndex],
+  getActiveImage: displayedEntry,
+  recognize: fileOcr.run,
   onView: openImageDetails,
   onCopyImage: (entry) => void copyImageBitmap(entry),
   onCopyPath: (path) => void copyImagePath(path),
@@ -761,12 +797,14 @@ const pageNavigation = createPageNavigationController({
     else showSingle(imageIndex);
   },
   showSettings: () => {
+    fileOcr.cancel();
     imageEditor.cancelPendingOpen();
     singleImagePresenter.cancel();
     aboutController.close();
     settingsController.open();
   },
   showAbout: () => {
+    fileOcr.cancel();
     imageEditor.cancelPendingOpen();
     singleImagePresenter.cancel();
     settingsController.close();
@@ -838,6 +876,23 @@ appMenu = createAppMenuController({
       case "capture-settings":
         openSettingsTab("capture");
         break;
+      case "capture-delay-3":
+      case "capture-delay-5":
+      case "capture-delay-10":
+        await startCapture(
+          false,
+          action === "capture-delay-3" ? 3 : action === "capture-delay-5" ? 5 : 10,
+        );
+        break;
+      case "capture-last-region":
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => window.setTimeout(resolve, 0)),
+        );
+        await startCapture(false, 0, true);
+        break;
+      case "capture-cancel-delay":
+        await cancelCaptureCountdown();
+        break;
       case "shortcuts":
         shortcuts.open();
         break;
@@ -847,14 +902,23 @@ appMenu = createAppMenuController({
         break;
     }
   },
-  onError: (error) => toast(t("menu.actionFailed", { msg: String(error) }), "error"),
+  onError: (error) =>
+    toast(
+      String(error).startsWith("capture.")
+        ? t(String(error))
+        : t("menu.actionFailed", { msg: String(error) }),
+      "error",
+    ),
 });
 
 // ---------- 启动 ----------
 (async () => {
-  await listenExitRequested(() => {
-    void navigationGuard.run(quitApp);
-  });
+  try {
+    const dispose = await bindCaptureCountdown({ root: document.body, translate: t, toast });
+    window.addEventListener("beforeunload", dispose, { once: true });
+  } catch (error) {
+    console.error("Binding capture countdown failed", error);
+  }
   await listenTrayAction((action) => {
     if (action.action === "settings") {
       if (imageEditor.isOpen()) toast(t("menu.finishEditing"));
@@ -890,34 +954,20 @@ appMenu = createAppMenuController({
   void bindOpenImageBridge(
     async (payload) => {
       if ((await openFileOrFolder(payload.path)) === false) return false;
-      if (payload.edit_context) {
-        const entry = viewerSession.images.find(
-          (item) =>
-            item.path.replace(/\\/g, "/").toLowerCase() ===
-            payload.path.replace(/\\/g, "/").toLowerCase(),
-        );
-        if (!entry) throw new Error(t("toast.openFailed", { msg: payload.path }));
-        if (!(await enterEdit(entry, payload.edit_context))) return false;
+      if (!payload.edit_context && typeof payload.ocr_text !== "string" && !payload.ocr_document)
         return;
-      }
-      if (typeof payload.ocr_text !== "string" && !payload.ocr_document) return;
       const normalized = payload.path.replace(/\\/g, "/").toLowerCase();
       const entry = viewerSession.images.find(
         (image) => image.path.replace(/\\/g, "/").toLowerCase() === normalized,
       );
-      if (!entry) throw new Error(t("toast.openFailed", { msg: payload.path }));
+      if (!entry) return false;
+      if (payload.edit_context) return enterEdit(entry, payload.edit_context);
       imageOcrController.setResult(
         entry.path,
         payload.ocr_document ?? payload.ocr_text ?? "",
         entry,
       );
       openImageOcr(entry);
-      if (!(await singleImagePresenter.whenReady())) {
-        throw new Error(t("toast.openFailed", { msg: payload.path }));
-      }
-      await new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      );
     },
     t,
     toast,

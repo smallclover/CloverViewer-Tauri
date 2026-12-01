@@ -22,7 +22,10 @@ mod lan_share_page;
 pub mod mcp;
 mod ocr;
 pub use ocr::run_worker as run_ocr_worker;
+mod capture_actions;
 mod screenshot;
+mod screenshot_output;
+mod viewer_handoff;
 // 声明为 pub：延迟探针（examples 下的二进制）要复用同一条捕获路径做基准测试，不经过 UI。
 pub mod screenshot_capture;
 mod screenshot_window;
@@ -142,6 +145,8 @@ pub fn run() {
         .manage(window_decoration::DecorationState::default())
         .manage(thumbnails::ThumbnailStore::new(512))
         .manage(screenshot::ScreenshotStore::new())
+        .manage(viewer_handoff::ViewerHandoff::default())
+        .manage(capture_actions::CaptureActions::default())
         .manage(lan_share::LanShareStore::new())
         .manage(scroll_capture::ScrollCaptureSession::new())
         .manage(StartupNotices::default())
@@ -153,6 +158,8 @@ pub fn run() {
             commands::get_config,
             hotkeys::get_active_hotkeys,
             commands::quit_app,
+            viewer_handoff::take_pending_open_image,
+            viewer_handoff::acknowledge_open_image,
             commands::set_config,
             window_decoration::initialize_window_decoration,
             window_decoration::window_shell_capture_ready,
@@ -167,6 +174,7 @@ pub fn run() {
             commands::set_show_screenshot_hotkey,
             commands::set_scroll_capture_hotkey,
             commands::list_images,
+            commands::inspect_image_path,
             commands::read_image_data,
             commands::read_editable_image_data,
             commands::save_edited_image,
@@ -182,6 +190,10 @@ pub fn run() {
             screenshot::take_scroll_start_mode,
             screenshot::close_screenshot,
             screenshot::finish_screenshot,
+            capture_actions::get_capture_countdown,
+            capture_actions::cancel_capture_countdown,
+            capture_actions::capture_countdown_hidden,
+            screenshot_output::screenshot_save_directory,
             screenshot::copy_text,
             screenshot::copy_image_file,
             screenshot::pick_window_at,
@@ -297,6 +309,11 @@ pub fn run() {
         // 首次导航到真实页面、以及 dev 模式整页刷新，都可能把它丢回 1.0。
         .on_page_load(|webview, payload| {
             if payload.event() != tauri::webview::PageLoadEvent::Finished {
+                if webview.label() == MAIN_WINDOW {
+                    webview
+                        .state::<viewer_handoff::ViewerHandoff>()
+                        .cancel_claimed();
+                }
                 return;
             }
             let label = webview.label().to_string();
@@ -333,11 +350,20 @@ pub fn run() {
             let store = window.app_handle().state::<ConfigStore>();
 
             match event {
+                tauri::WindowEvent::Destroyed => {
+                    window.state::<viewer_handoff::ViewerHandoff>().cancel()
+                }
                 // 关窗 → 按配置决定：最小化到托盘 或 真正退出
                 tauri::WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
                     if store.snapshot().minimize_on_close {
-                        api.prevent_close();
                         let _ = window.hide();
+                        window
+                            .app_handle()
+                            .state::<viewer_handoff::ViewerHandoff>()
+                            .cancel();
+                    } else {
+                        request_app_exit(window.app_handle());
                     }
                 }
                 tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {

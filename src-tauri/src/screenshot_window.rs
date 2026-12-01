@@ -6,8 +6,7 @@ use tauri::{
     AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder,
 };
-use topology::Topology;
-pub(crate) use topology::WindowState;
+pub(crate) use topology::{Topology, WindowState};
 
 type DesktopBounds = (i32, i32, u32, u32);
 

@@ -66,7 +66,7 @@ impl ScrollCaptureSession {
         }
         if let Some(p) = g.progress.as_mut() {
             p.stage = "failed".to_string();
-            p.message = Some(msg);
+            p.message = Some(msg.as_str().into());
             p.input_passthrough = false;
         }
         true
@@ -102,9 +102,9 @@ impl ScrollCaptureSession {
         let p = g.progress.as_mut()?;
         p.stage = "finishing".to_string();
         p.message = Some(if p.method.as_deref() == Some("manual") {
-            "正在收取最后一帧，请稍候…".to_string()
+            "shot.scrollManualFinishing".into()
         } else {
-            "正在停止并保留已捕获内容…".to_string()
+            "shot.scrollStopping".into()
         });
         Some(p.clone())
     }
@@ -408,7 +408,7 @@ pub fn start_scroll_capture(
     };
     if let Some(store) = store.as_ref() {
         if !store.try_begin_capture() {
-            return Err("已有截图/滚动截图在进行中".to_string());
+            return Err("shot.scrollBusy".to_string());
         }
     }
     let cancel = match state.begin() {
@@ -417,7 +417,7 @@ pub fn start_scroll_capture(
             if let Some(store) = store.as_ref() {
                 store.end_capture();
             }
-            return Err("滚动截图已在进行中".to_string());
+            return Err("shot.scrollBusy".to_string());
         }
     };
     let app2 = app.clone();
@@ -494,7 +494,7 @@ pub fn start_scroll_capture(
         }))
         .unwrap_or_else(|_| {
             tracing::error!("滚动截图工作线程发生未预期异常，已安全结束会话");
-            Err("滚动截图内部异常，已安全停止；请重试或改用手动模式".to_string())
+            Err("shot.scrollRetry".to_string())
         });
 
         // 收尾：无论如何都要把覆盖窗的 click-through / 全局按键 / 截图互斥恢复
@@ -534,6 +534,11 @@ pub fn start_scroll_capture(
             }
             Err(e) => {
                 tracing::warn!("滚动截图: 失败 {e}");
+                let e = if e.starts_with("shot.") {
+                    e
+                } else {
+                    "shot.scrollRetry".into()
+                };
                 if let Some(state) = app2.try_state::<ScrollCaptureSession>() {
                     if !state.finish_err(e.clone()) {
                         return;
@@ -576,9 +581,35 @@ pub async fn finish_scroll_capture(
 ) -> Result<Option<String>, String> {
     let res = state
         .result()
-        .ok_or_else(|| "没有可保存的滚动截图结果".to_string())?;
+        .ok_or_else(|| "shot.scrollNoResult".to_string())?;
 
-    crate::image_tasks::run(move || export_result(app, res, action)).await
+    use tauri::Manager;
+    let capture_id = if action == "open" {
+        Some(
+            app.state::<crate::screenshot::ScreenshotStore>()
+                .current_id()
+                .ok_or("capture.openCancelled")?,
+        )
+    } else {
+        None
+    };
+    let handle = app.clone();
+    let path = crate::image_tasks::run(move || export_result(handle, res, action)).await?;
+    if let (Some(path), Some(capture_id)) = (&path, capture_id) {
+        crate::viewer_handoff::open(
+            &app,
+            crate::viewer_handoff::OpenImage {
+                path: path.clone(),
+                ocr_text: None,
+                ocr_document: None,
+                edit_context: None,
+            },
+            capture_id,
+        )
+        .await?;
+        crate::screenshot::close_screenshot(app, Some(true), Some(capture_id));
+    }
+    Ok(path)
 }
 
 fn export_result(
@@ -588,43 +619,20 @@ fn export_result(
 ) -> Result<Option<String>, String> {
     use tauri::Manager;
     if !app.state::<ScrollCaptureSession>().is_current_result(&res) {
-        return Err("没有可保存的滚动截图结果".into());
+        return Err("shot.scrollNoResult".into());
     }
     let mut saved_path: Option<String> = None;
     match action.as_str() {
         "save" | "open" => {
-            let path = if action == "save" {
-                let dir = dirs::desktop_dir().ok_or("未找到桌面目录")?;
-                let ts = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs();
-                dir.join(format!("screenshot_long_{ts}.png"))
-            } else {
-                // 「在查看器中打开」用临时文件，不往桌面丢东西
-                let dir = crate::commands::temporary_capture_dir();
-                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-                let ts = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs();
-                dir.join(format!("longshot_{ts}.png"))
-            };
-            std::fs::write(&path, &res.png).map_err(|e| format!("写入失败: {e}"))?;
+            let path = crate::screenshot_output::save_png(
+                &app,
+                &res.png,
+                "screenshot_long",
+                action == "open",
+                None,
+            )?;
             tracing::info!("滚动截图已保存: {}", path.display());
             saved_path = Some(path.to_string_lossy().to_string());
-            if action == "open" {
-                use tauri::Emitter;
-                if !app.state::<ScrollCaptureSession>().is_current_result(&res) {
-                    return Ok(saved_path);
-                }
-                if let Some(main) = app.get_webview_window("main") {
-                    let _ = main.show();
-                    let _ = main.unminimize();
-                    let _ = main.set_focus();
-                }
-                let _ = app.emit("open-image", serde_json::json!({ "path": saved_path }));
-            }
         }
         "clipboard" => {
             let img = image::load_from_memory_with_format(&res.png, image::ImageFormat::Png)

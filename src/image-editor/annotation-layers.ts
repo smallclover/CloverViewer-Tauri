@@ -39,6 +39,7 @@ export function createAnnotationLayers(options: AnnotationLayerOptions) {
     shape.fontSize,
     shape.blockSize,
     shape.text,
+    shape.number,
     shape.points,
     shape.points?.length,
     shape.rotation,

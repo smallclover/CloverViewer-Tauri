@@ -99,19 +99,20 @@ impl ArtifactStore {
     }
 
     pub fn delete(&self, capture_id: &str) -> Result<bool, String> {
-        let artifact = self
+        let mut artifacts = self
             .artifacts
             .lock()
-            .map_err(|_| "Screenshot store lock was poisoned".to_string())?
-            .remove(capture_id);
-        let Some(artifact) = artifact else {
+            .map_err(|_| "Screenshot store lock was poisoned".to_string())?;
+        let Some(artifact) = artifacts.get(capture_id) else {
             return Ok(false);
         };
         match fs::remove_file(&artifact.path) {
-            Ok(()) => Ok(true),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
-            Err(e) => Err(format!("Failed to delete screenshot: {e}")),
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("Failed to delete screenshot: {error}")),
         }
+        artifacts.remove(capture_id);
+        Ok(true)
     }
 
     fn cleanup_expired(&self) -> Result<(), String> {
@@ -193,4 +194,42 @@ fn now_ms() -> u128 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis()
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use std::os::windows::fs::OpenOptionsExt;
+
+    #[test]
+    fn failed_delete_can_retry_after_file_is_unlocked() {
+        let id = format!("cv-delete-test-{}-{}", std::process::id(), now_ms());
+        let path = std::env::temp_dir().join(&id);
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap();
+        let store = ArtifactStore::default();
+        store.artifacts.lock().unwrap().insert(
+            id.clone(),
+            ScreenshotArtifact {
+                capture_id: id.clone(),
+                path: path.to_string_lossy().into_owned(),
+                source: "test".into(),
+                x: 0,
+                y: 0,
+                width: 1,
+                height: 1,
+                created_at_unix_ms: now_ms(),
+                bytes: 0,
+            },
+        );
+        assert!(store.delete(&id).is_err());
+        drop(file);
+        assert!(store.delete(&id).unwrap());
+        assert!(!path.exists());
+        assert!(!store.delete(&id).unwrap());
+    }
 }

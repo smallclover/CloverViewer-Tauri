@@ -314,7 +314,7 @@ fn result_for_artifacts(
     max_width: u32,
 ) -> Result<CallToolResult, rmcp::ErrorData> {
     if delivery == Delivery::Path {
-        return Ok(CallToolResult::success(vec![Content::text(
+        return Ok(CallToolResult::success(vec![ContentBlock::text(
             artifacts
                 .iter()
                 .map(|item| item.path.as_str())
@@ -330,10 +330,10 @@ fn result_for_artifacts(
             .map(|artifact| artifact_metadata(artifact, delivery == Delivery::Both))
             .collect::<Vec<_>>()
     });
-    let mut content = vec![Content::text(metadata.to_string())];
+    let mut content = vec![ContentBlock::text(metadata.to_string())];
     if delivery == Delivery::Image || delivery == Delivery::Both {
         for artifact in &artifacts {
-            content.push(Content::image(
+            content.push(ContentBlock::image(
                 encode_for_response(&artifact.path, max_width)?,
                 "image/png",
             ));

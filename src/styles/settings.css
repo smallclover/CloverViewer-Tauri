@@ -219,6 +219,16 @@
   text-align: center;
 }
 .cache-action-row { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.screenshot-save-location { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.screenshot-save-setting { flex-wrap: wrap; gap: 12px; }
+.screenshot-save-setting > .setting-text { flex-basis: 100%; }
+.screenshot-save-path { display: flex; flex: 1 1 auto; min-width: 0; color: var(--fg-dim); font-size: 12px; user-select: text; }
+.screenshot-save-path > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#screenshot-save-path-start { flex: 0 1 auto; min-width: 0; }
+#screenshot-save-path-end { flex: 0 0 auto; max-width: 60%; }
+.screenshot-save-default { flex: none; color: var(--fg-dim); font-size: 11px; }
+.screenshot-save-default[hidden] { display: none; }
+.screenshot-save-path:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cache-action-row select { min-width: 116px; }
 .mini-btn {
   padding: 5px 12px;

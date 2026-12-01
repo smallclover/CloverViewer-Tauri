@@ -10,6 +10,7 @@ import {
 } from "./geometry";
 import { type ResizeOrigin, resizeShape } from "./resize";
 import { screenshotPoint } from "./coordinates";
+import { createNumberAnnotation } from "../image-editor/number-annotation";
 
 export type DragMode = "none" | "select" | "move" | "resize" | "move-selection" | "pending-win";
 
@@ -23,7 +24,7 @@ interface EditorInputOptions {
   getSelection: () => Rect | null;
   setSelection: (selection: Rect | null) => void;
   getTool: () => Tool | null;
-  getStyle: () => { color: string; strokeWidth: number; mosaicWidth: number };
+  getStyle: () => { color: string; strokeWidth: number; mosaicWidth: number; numberSize?: number };
   getShapes: () => Shape[];
   getSelectedIndex: () => number | null;
   setSelectedIndex: (index: number | null) => void;
@@ -155,8 +156,10 @@ export function createEditorInputController(options: EditorInputOptions) {
     if (options.isScrollActive() || event.button !== 0 || options.isTextEditing()) return;
     cancelWindowQuery();
     const point = physPos(event);
-    const paintingMosaic = options.getTool() === "mosaic";
-    const handle = paintingMosaic ? null : options.hitHandle(point);
+    const paintingOverlay = ["mosaic", "number", "highlight", "redact"].includes(
+      options.getTool() ?? "",
+    );
+    const handle = paintingOverlay ? null : options.hitHandle(point);
     if (handle) {
       dragMode = "resize";
       resizeHandle = handle.handle;
@@ -170,7 +173,7 @@ export function createEditorInputController(options: EditorInputOptions) {
       resizeHistorySnapshot = options.getShapes().map(cloneShape);
       return;
     }
-    const hit = paintingMosaic ? null : options.hitTestShapes(point);
+    const hit = paintingOverlay ? null : options.hitTestShapes(point);
     if (hit !== null) {
       options.setSelectedIndex(hit);
       dragMode = "move";
@@ -190,15 +193,25 @@ export function createEditorInputController(options: EditorInputOptions) {
       }
       const start = clampToSelection(point);
       const style = options.getStyle();
-      options.setCurrentShape({
-        tool,
-        start: { ...start },
-        end: { ...start },
-        color: style.color,
-        strokeWidth: tool === "mosaic" ? style.mosaicWidth : style.strokeWidth,
-        blockSize: tool === "mosaic" ? style.mosaicWidth : undefined,
-        points: tool === "pen" || tool === "mosaic" ? [{ ...start }] : undefined,
-      });
+      options.setCurrentShape(
+        tool === "number"
+          ? createNumberAnnotation(
+              start,
+              style.numberSize ?? 32,
+              style.color,
+              options.getShapes(),
+              options.getSelection() ?? undefined,
+            )
+          : {
+              tool,
+              start: { ...start },
+              end: { ...start },
+              color: style.color,
+              strokeWidth: tool === "mosaic" ? style.mosaicWidth : style.strokeWidth,
+              blockSize: tool === "mosaic" ? style.mosaicWidth : undefined,
+              points: tool === "pen" || tool === "mosaic" ? [{ ...start }] : undefined,
+            },
+      );
       options.render();
       return;
     }
@@ -334,7 +347,7 @@ export function createEditorInputController(options: EditorInputOptions) {
     const currentShape = options.getCurrentShape();
     if (currentShape) {
       const end = clampToSelection(point);
-      currentShape.end = end;
+      if (currentShape.tool !== "number") currentShape.end = end;
       if ((currentShape.tool === "pen" || currentShape.tool === "mosaic") && currentShape.points) {
         const last = currentShape.points[currentShape.points.length - 1];
         if (!last || Math.hypot(end.x - last.x, end.y - last.y) > 2)
@@ -343,7 +356,9 @@ export function createEditorInputController(options: EditorInputOptions) {
       options.render();
       return;
     }
-    const hit = options.getTool() === "mosaic" ? null : options.hitTestShapes(point);
+    const hit = ["mosaic", "number", "highlight", "redact"].includes(options.getTool() ?? "")
+      ? null
+      : options.hitTestShapes(point);
     const cursor =
       hit !== null
         ? "move"
@@ -439,7 +454,7 @@ export function createEditorInputController(options: EditorInputOptions) {
     if (currentShape) {
       // 鼠标移动事件可能被合并；校验前先按抬起位置落点。
       const end = clampToSelection(physPos(event));
-      currentShape.end = end;
+      if (currentShape.tool !== "number") currentShape.end = end;
       if (currentShape.points) {
         const last = currentShape.points[currentShape.points.length - 1];
         if (!last || last.x !== end.x || last.y !== end.y) currentShape.points.push({ ...end });
@@ -448,6 +463,7 @@ export function createEditorInputController(options: EditorInputOptions) {
       const box = shapeBBox(currentShape);
       const isLargeEnough =
         currentShape.tool === "mosaic" ||
+        currentShape.tool === "number" ||
         (currentShape.tool === "arrow" || currentShape.tool === "pen"
           ? Math.hypot(box.w, box.h) >= options.minShapeSize
           : box.w >= options.minShapeSize && box.h >= options.minShapeSize);

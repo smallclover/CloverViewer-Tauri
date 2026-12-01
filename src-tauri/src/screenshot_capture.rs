@@ -29,6 +29,7 @@ pub struct MonitorInfo {
 #[derive(Debug, Clone, Serialize)]
 pub struct ScreenshotData {
     pub capture_id: u64,
+    pub initial_selection: Option<crate::capture_actions::CaptureRegion>,
     /// 虚拟桌面包围盒（物理像素）
     pub min_x: i32,
     pub min_y: i32,
@@ -115,31 +116,7 @@ pub fn capture_all(capture_id: u64) -> Result<CapturedScreenshot, String> {
         return Err("未检测到显示器".to_string());
     }
 
-    // 诊断日志：每个 monitor 的原始 xcap 元数据（物理像素、scale factor、image 尺寸）。
-    // 混合 DPI 下的跨屏坐标偏移只能靠原始数据定位，所以打印未经换算的 xcap 值，
-    // 便于用户回传排查；release 构建下也保留。
-    eprintln!("[screenshot] monitors (raw, all values physical px):");
-    for (i, mi) in monitor_info.iter().enumerate() {
-        eprintln!(
-            "[screenshot]   [{}] x={} y={} m.w={} m.h={} img={}x{} scale={} primary={}",
-            i,
-            mi.x,
-            mi.y,
-            mi.width,
-            mi.height,
-            mi.img_width,
-            mi.img_height,
-            mi.scale_factor,
-            mi.is_primary
-        );
-    }
-    eprintln!(
-        "[screenshot] virtual desktop: minX={} minY={} totalW={} totalH={}",
-        min_x,
-        min_y,
-        max_x - min_x,
-        max_y - min_y
-    );
+    tracing::debug!(monitors = ?monitor_info, "截图显示器布局（物理像素）");
 
     #[cfg(target_os = "windows")]
     let cursor = {
@@ -160,6 +137,7 @@ pub fn capture_all(capture_id: u64) -> Result<CapturedScreenshot, String> {
         frames,
         data: ScreenshotData {
             capture_id,
+            initial_selection: None,
             min_x,
             min_y,
             total_width: (max_x - min_x).max(1) as u32,
@@ -179,6 +157,7 @@ mod tests {
         CapturedScreenshot {
             data: ScreenshotData {
                 capture_id: 7,
+                initial_selection: None,
                 min_x: -2,
                 min_y: 0,
                 total_width: 2,

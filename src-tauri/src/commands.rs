@@ -259,14 +259,12 @@ pub fn open_containing_folder(path: String) -> Result<(), String> {
 /// 扫描目录下所有受支持的图片（不递归）
 #[tauri::command]
 pub async fn list_images(dir: String) -> Result<Vec<ImageEntry>, String> {
-    crate::image_tasks::run(move || {
-        let path = Path::new(&dir);
-        if !path.is_dir() {
-            return Err(format!("不是有效目录: {dir}"));
-        }
-        Ok(image_scan::scan_directory(path))
-    })
-    .await
+    crate::image_tasks::run(move || image_scan::scan_directory(Path::new(&dir))).await
+}
+
+#[tauri::command]
+pub async fn inspect_image_path(path: String) -> Result<Option<ImageEntry>, String> {
+    crate::image_tasks::run(move || image_scan::inspect(Path::new(&path))).await
 }
 
 /// 兜底解码：WebView 不支持的格式（如 tiff）解码后转 PNG data URL

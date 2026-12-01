@@ -595,7 +595,10 @@ mod win_impl {
                     p.height,
                     p.method.clone().unwrap_or_else(|| "-".to_string()),
                     if p.input_passthrough { "是" } else { "否" },
-                    p.message.clone().unwrap_or_default()
+                    p.message
+                        .as_ref()
+                        .map(|notice| serde_json::to_string(notice).unwrap_or_default())
+                        .unwrap_or_default()
                 );
             };
             let t0 = std::time::Instant::now();

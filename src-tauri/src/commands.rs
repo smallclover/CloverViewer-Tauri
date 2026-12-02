@@ -134,6 +134,15 @@ pub fn set_scroll_capture_hotkey(
     crate::hotkeys::change(&app, &store, crate::hotkeys::Action::Scroll, hotkey)
 }
 
+#[tauri::command]
+pub fn set_delayed_capture_hotkey(
+    app: tauri::AppHandle,
+    store: State<'_, ConfigStore>,
+    hotkey: String,
+) -> Result<(), String> {
+    crate::hotkeys::change(&app, &store, crate::hotkeys::Action::Delayed, hotkey)
+}
+
 /// 关于页展示的应用信息。
 ///
 /// 全部取自运行时的真实值：版本与标识来自 tauri.conf.json（`package_info` /

@@ -1,5 +1,5 @@
 //! 用户偏好与实际注册分离；新键注册成功后才释放旧键。
-use crate::config::ConfigStore;
+use crate::config::{ConfigStore, HotkeysConfig};
 use std::{collections::HashMap, str::FromStr, sync::Mutex};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
@@ -8,6 +8,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Modifiers, Shortcut, Short
 pub enum Action {
     Screenshot,
     Scroll,
+    Delayed,
 }
 
 #[derive(Default)]
@@ -17,6 +18,7 @@ pub struct HotkeyBindings(Mutex<HashMap<Action, Shortcut>>);
 pub struct ActiveHotkeys {
     pub show_screenshot: Option<String>,
     pub scroll_capture: Option<String>,
+    pub delayed_capture: Option<String>,
 }
 
 /// 库的 Display 输出如 shift+alt+KeyS；所有界面共用常见的按键写法。
@@ -47,6 +49,7 @@ pub fn active(app: &AppHandle) -> ActiveHotkeys {
     ActiveHotkeys {
         show_screenshot: bindings.get(&Action::Screenshot).map(display_shortcut),
         scroll_capture: bindings.get(&Action::Scroll).map(display_shortcut),
+        delayed_capture: bindings.get(&Action::Delayed).map(display_shortcut),
     }
 }
 
@@ -62,6 +65,11 @@ fn register(app: &AppHandle, action: Action, shortcut: Shortcut) -> Result<(), S
                 match action {
                     Action::Screenshot => crate::screenshot::start_screenshot(app),
                     Action::Scroll => crate::screenshot::start_scroll_screenshot(app),
+                    Action::Delayed => {
+                        if let Err(error) = crate::capture_actions::request_delayed(app) {
+                            tracing::debug!("Delayed capture ignored: {error}");
+                        }
+                    }
                 }
             }
         })
@@ -116,6 +124,7 @@ pub fn change(
     let persisted = store.update_saved(|config| match action {
         Action::Screenshot => config.hotkeys.show_screenshot = value,
         Action::Scroll => config.hotkeys.scroll_capture = value,
+        Action::Delayed => config.hotkeys.delayed_capture = value,
     });
     if let Err(error) = persisted {
         let rollback = if let Some(old) = old {
@@ -145,8 +154,12 @@ pub fn change(
     Ok(())
 }
 
-pub fn register_startup(app: &AppHandle, screenshot: &str, scroll: &str) {
-    for (action, wanted) in [(Action::Screenshot, screenshot), (Action::Scroll, scroll)] {
+pub fn register_startup(app: &AppHandle, hotkeys: &HotkeysConfig) {
+    for (action, wanted) in [
+        (Action::Screenshot, hotkeys.show_screenshot.as_str()),
+        (Action::Scroll, hotkeys.scroll_capture.as_str()),
+        (Action::Delayed, hotkeys.delayed_capture.as_str()),
+    ] {
         let mut candidates = vec![wanted.to_string()];
         if action == Action::Scroll {
             candidates.extend(

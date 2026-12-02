@@ -417,6 +417,17 @@
                 </div>
                 <div class="setting-row">
                   <div class="setting-text">
+                    <label for="set-capture-delay" data-i18n="settings.captureDelay">延时截图时长</label>
+                    <span class="setting-desc" data-i18n="settings.captureDelay.desc">菜单、托盘和快捷键使用同一倒计时。</span>
+                  </div>
+                  <select id="set-capture-delay">
+                    <option value="3" data-i18n="capture.delay3">3 秒</option>
+                    <option value="5" data-i18n="capture.delay5" selected>5 秒</option>
+                    <option value="10" data-i18n="capture.delay10">10 秒</option>
+                  </select>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
                     <label for="set-magnifier" data-i18n="settings.magnifier">截图放大镜</label>
                     <span class="setting-desc" data-i18n="settings.magnifier.desc">框选时在光标旁放大像素，方便对齐边缘。</span>
                   </div>
@@ -541,6 +552,16 @@
                   <div class="hotkey-row">
                     <input id="set-scroll-hotkey" type="text" spellcheck="false" placeholder="Alt+Shift+S" />
                     <button id="set-scroll-hotkey-apply" class="mini-btn" data-i18n="settings.apply">应用</button>
+                  </div>
+                </div>
+                <div class="setting-row">
+                  <div class="setting-text">
+                    <label for="set-delayed-hotkey" data-i18n="settings.delayedHotkey">延时截图热键</label>
+                    <span class="setting-desc" data-i18n="settings.delayedHotkey.desc">可以从任何应用启动倒计时。</span>
+                  </div>
+                  <div class="hotkey-row">
+                    <input id="set-delayed-hotkey" type="text" spellcheck="false" placeholder="Alt+Shift+D" />
+                    <button id="set-delayed-hotkey-apply" class="mini-btn" data-i18n="settings.apply">应用</button>
                   </div>
                 </div>
               </div>

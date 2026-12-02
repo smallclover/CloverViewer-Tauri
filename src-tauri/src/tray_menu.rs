@@ -60,59 +60,36 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let quit = MenuItem::with_id(app, "tray-quit", labels[4], true, None::<&str>)?;
     let separator1 = PredefinedMenuItem::separator(app)?;
     let separator2 = PredefinedMenuItem::separator(app)?;
-    let extra = match config.language {
-        Language::Zh => [
-            "3 秒后截图",
-            "5 秒后截图",
-            "10 秒后截图",
-            "截取上次区域",
-            "取消延时截图",
-        ],
+    let [delay_label, repeat_label, cancel_label] = match config.language {
+        Language::Zh => ["延时截图", "截取上次区域", "取消延时截图"],
         Language::En => [
-            "Capture in 3 seconds",
-            "Capture in 5 seconds",
-            "Capture in 10 seconds",
+            "Delayed capture",
             "Capture last region",
             "Cancel delayed capture",
         ],
-        Language::Ja => [
-            "3 秒後に撮影",
-            "5 秒後に撮影",
-            "10 秒後に撮影",
-            "前回の範囲を撮影",
-            "遅延撮影をキャンセル",
-        ],
+        Language::Ja => ["遅延撮影", "前回の範囲を撮影", "遅延撮影をキャンセル"],
     };
-    let delayed3 = MenuItem::with_id(app, "tray-delay-3", extra[0], true, None::<&str>)?;
-    let delayed5 = MenuItem::with_id(app, "tray-delay-5", extra[1], true, None::<&str>)?;
-    let delayed10 = MenuItem::with_id(app, "tray-delay-10", extra[2], true, None::<&str>)?;
-    let repeat = MenuItem::with_id(app, "tray-repeat", extra[3], true, None::<&str>)?;
-    let cancel = MenuItem::with_id(
+    let delay = MenuItem::with_id(
         app,
-        "tray-cancel-delay",
-        extra[4],
-        crate::capture_actions::get_capture_countdown(app.clone())
-            .remaining_seconds
-            .is_some(),
+        "tray-delay",
+        format!(
+            "{delay_label}\t{}",
+            active.delayed_capture.as_deref().unwrap_or("—")
+        ),
+        true,
         None::<&str>,
     )?;
-    Menu::with_items(
-        app,
-        &[
-            &show,
-            &screenshot,
-            &scroll,
-            &delayed3,
-            &delayed5,
-            &delayed10,
-            &repeat,
-            &cancel,
-            &separator1,
-            &settings,
-            &separator2,
-            &quit,
-        ],
-    )
+    let repeat = MenuItem::with_id(app, "tray-repeat", repeat_label, true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show, &screenshot, &scroll, &repeat, &delay])?;
+    if crate::capture_actions::get_capture_countdown(app.clone())
+        .remaining_seconds
+        .is_some()
+    {
+        let cancel = MenuItem::with_id(app, "tray-cancel-delay", cancel_label, true, None::<&str>)?;
+        menu.append(&cancel)?;
+    }
+    menu.append_items(&[&separator1, &settings, &separator2, &quit])?;
+    Ok(menu)
 }
 
 pub fn refresh(app: &AppHandle) {
@@ -134,19 +111,13 @@ pub fn create(app: &tauri::App) -> tauri::Result<()> {
             "tray-show" => crate::show_main_window(app),
             "tray-screenshot" => crate::screenshot::start_screenshot(app),
             "tray-scroll" => crate::screenshot::start_scroll_screenshot(app),
-            "tray-delay-3" | "tray-delay-5" | "tray-delay-10" | "tray-repeat" => {
-                let seconds = match event.id.as_ref() {
-                    "tray-delay-3" => 3,
-                    "tray-delay-5" => 5,
-                    "tray-delay-10" => 10,
-                    _ => 0,
+            "tray-delay" | "tray-repeat" => {
+                let result = if event.id.as_ref() == "tray-delay" {
+                    crate::capture_actions::request_delayed(app)
+                } else {
+                    crate::capture_actions::request(app, false, 0, true)
                 };
-                if let Err(error) = crate::capture_actions::request(
-                    app,
-                    false,
-                    seconds,
-                    event.id.as_ref() == "tray-repeat",
-                ) {
+                if let Err(error) = result {
                     crate::capture_actions::report_error(app, error);
                 }
             }

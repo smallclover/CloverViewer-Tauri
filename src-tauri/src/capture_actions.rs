@@ -1,5 +1,5 @@
 //! Delayed capture scheduling and the last successful selection live only for this app session.
-use crate::screenshot_window::Topology;
+use crate::{config::ConfigStore, screenshot_window::Topology};
 use serde::{Deserialize, Serialize};
 use std::{
     sync::{Condvar, Mutex},
@@ -162,6 +162,16 @@ pub fn report_error(app: &AppHandle, error: String) {
     crate::show_main_window(app);
     let _ = app.emit_to("main", "capture-error", error);
 }
+#[tauri::command]
+pub fn start_delayed_capture(app: AppHandle) -> Result<(), String> {
+    request_delayed(&app)
+}
+
+pub fn request_delayed(app: &AppHandle) -> Result<(), String> {
+    let seconds = app.state::<ConfigStore>().snapshot().capture_delay_seconds;
+    request(app, false, seconds, false)
+}
+
 pub fn request(app: &AppHandle, scroll: bool, seconds: u64, repeat: bool) -> Result<(), String> {
     if ![0, 3, 5, 10].contains(&seconds) || (scroll && (seconds > 0 || repeat)) {
         return Err("capture.invalidRequest".into());

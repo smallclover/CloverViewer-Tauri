@@ -2,7 +2,7 @@ import { uiIcon } from "./icons";
 
 interface ShortcutDialogOptions {
   translate: (key: string) => string;
-  getHotkeys: () => { screenshot: string; scroll: string };
+  getHotkeys: () => { screenshot: string; scroll: string; delayed: string };
   onOpen?: () => void;
 }
 interface ShortcutGroup {
@@ -87,6 +87,7 @@ export function createShortcutDialog(options: ShortcutDialogOptions) {
           rows: [
             ["pet.menu.screenshot", hotkeys.screenshot],
             ["pet.menu.scrollScreenshot", hotkeys.scroll],
+            ["capture.delay", hotkeys.delayed],
           ],
         },
       ],

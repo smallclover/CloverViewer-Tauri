@@ -38,7 +38,7 @@ export const translations = {
     viewTag: "PNG / JPEG / GIF / BMP / WebP / TIFF / AVIF",
     editTitle: "留住画面，也留下重点。",
     editBody:
-      "多屏截图支持延时、复用上次选区和另存为 PNG。用连续编号、矩形高亮或实色遮盖说明重点，也能为截图和本地图片添加相框、背景与水印。",
+      "多屏截图支持延时、复用上次选区和另存为 PNG。框选后可标注、取字、保存或复制。图片编辑器提供编号、高亮、实色遮盖，以及相框、背景与水印。",
     editTag: "截图 · 标注 · 相框 · 水印",
     scrollTitle: "一屏装不下，就继续滚动。",
     scrollBody:
@@ -157,7 +157,7 @@ export const translations = {
     viewTag: "PNG / JPEG / GIF / BMP / WebP / TIFF / AVIF",
     editTitle: "Keep the picture. Make the point.",
     editBody:
-      "Capture across monitors with a countdown, reuse the last selection, or save as PNG. Add numbered markers, rectangular highlights and solid redactions. Apply frames, backgrounds and watermarks to screenshots and local images.",
+      "Capture across monitors with a countdown, reuse the last selection, or save as PNG. After selecting an area, you can annotate it, extract text, save a file, or copy the image. The image editor offers numbered markers, highlights, solid redactions, frames, backgrounds, and watermarks.",
     editTag: "CAPTURE · ANNOTATE · FRAMES · WATERMARKS",
     scrollTitle: "When one screen isn't enough.",
     scrollBody:
@@ -281,7 +281,7 @@ export const translations = {
     viewTag: "PNG / JPEG / GIF / BMP / WebP / TIFF / AVIF",
     editTitle: "画面を残して、要点を伝える。",
     editBody:
-      "複数画面の撮影、タイマー撮影、前回の範囲の再利用、PNG での名前を付けて保存に対応。連番、矩形ハイライト、塗りつぶしで注釈を付け、撮影画像やローカル画像にフレーム、背景、透かしを追加できます。",
+      "複数画面の撮影、タイマー撮影、前回の範囲の再利用、PNG での保存に対応。範囲を選んだら、注釈、文字認識、保存、コピーができます。画像エディターでは連番、ハイライト、塗りつぶし、フレーム、背景、透かしを使えます。",
     editTag: "キャプチャ · 注釈 · フレーム · 透かし",
     scrollTitle: "一画面で足りなければ、スクロール。",
     scrollBody:

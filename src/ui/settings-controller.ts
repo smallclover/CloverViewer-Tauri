@@ -5,6 +5,7 @@ import {
   formatSize,
   getCacheSummary,
   setConfig,
+  setDelayedCaptureHotkey,
   setDesktopPetScale,
   setLaunchOnStartup,
   setScrollCaptureHotkey,
@@ -60,6 +61,8 @@ export function createSettingsController(options: SettingsControllerOptions) {
   const screenshotHotkey = element<HTMLInputElement>("set-hotkey");
   const colorHotkey = element<HTMLInputElement>("set-color-hotkey");
   const scrollHotkey = element<HTMLInputElement>("set-scroll-hotkey");
+  const delayedHotkey = element<HTMLInputElement>("set-delayed-hotkey");
+  const captureDelay = element<HTMLSelectElement>("set-capture-delay");
   const magnifier = element<HTMLInputElement>("set-magnifier");
   const borderMode = element<HTMLSelectElement>("set-selection-border-mode");
   const borderColor = element<HTMLInputElement>("set-selection-border-color");
@@ -77,6 +80,7 @@ export function createSettingsController(options: SettingsControllerOptions) {
   const selects = [
     language,
     theme,
+    captureDelay,
     borderMode,
     borderStyle,
     uiScale,
@@ -189,6 +193,8 @@ export function createSettingsController(options: SettingsControllerOptions) {
     screenshotHotkey.value = config.hotkeys.show_screenshot;
     colorHotkey.value = config.hotkeys.copy_color;
     scrollHotkey.value = config.hotkeys.scroll_capture || "Alt+Shift+S";
+    delayedHotkey.value = config.hotkeys.delayed_capture;
+    captureDelay.value = String(config.capture_delay_seconds);
     magnifier.checked = config.magnifier_enabled;
     borderMode.value = config.selection_border_mode ?? "classic";
     borderColor.value = /^#[0-9a-f]{6}$/i.test(config.selection_border_color)
@@ -306,6 +312,11 @@ export function createSettingsController(options: SettingsControllerOptions) {
   imagePreviewStrip.addEventListener("change", () =>
     setImagePreviewStripEnabled(imagePreviewStrip.checked),
   );
+  captureDelay.addEventListener("change", () =>
+    save({
+      capture_delay_seconds: Number(captureDelay.value) as AppConfig["capture_delay_seconds"],
+    }),
+  );
   magnifier.addEventListener("change", () => save({ magnifier_enabled: magnifier.checked }));
   borderMode.addEventListener("change", () => {
     save({ selection_border_mode: borderMode.value as AppConfig["selection_border_mode"] });
@@ -411,27 +422,36 @@ export function createSettingsController(options: SettingsControllerOptions) {
   updateOverlay.addEventListener("mousedown", (event) => {
     if (event.target === updateOverlay) dismissUpdate(false);
   });
-  element("set-hotkey-apply").addEventListener("click", () => {
-    const value = screenshotHotkey.value.trim();
-    if (!value) {
-      options.toast(options.translate("toast.hotkeyEmpty"));
-      return;
-    }
-    void setShowScreenshotHotkey(value)
-      .then(() => {
-        const current = options.getConfig();
-        if (current)
-          options.setCurrentConfig({
-            ...current,
-            hotkeys: { ...current.hotkeys, show_screenshot: value },
-          });
-        void options.refreshActiveHotkeys();
-        options.toast(options.translate("toast.hotkeySet", { key: value }), "success");
-      })
-      .catch((error) =>
-        options.toast(options.translate("toast.hotkeyFailed", { msg: String(error) }), "error"),
-      );
-  });
+  const bindCaptureHotkey = (
+    input: HTMLInputElement,
+    field: Exclude<keyof AppConfig["hotkeys"], "copy_color">,
+    setHotkey: (value: string) => Promise<void>,
+  ) => {
+    element(`${input.id}-apply`).addEventListener("click", () => {
+      const value = input.value.trim();
+      if (!value || (field !== "show_screenshot" && !value.includes("+"))) {
+        options.toast(options.translate("toast.hotkeyEmpty"));
+        return;
+      }
+      void setHotkey(value)
+        .then(() => {
+          const current = options.getConfig();
+          if (current)
+            options.setCurrentConfig({
+              ...current,
+              hotkeys: { ...current.hotkeys, [field]: value },
+            });
+          void options.refreshActiveHotkeys();
+          options.toast(options.translate("toast.hotkeySet", { key: value }), "success");
+        })
+        .catch((error) =>
+          options.toast(options.translate("toast.hotkeyFailed", { msg: String(error) }), "error"),
+        );
+    });
+  };
+  bindCaptureHotkey(screenshotHotkey, "show_screenshot", setShowScreenshotHotkey);
+  bindCaptureHotkey(scrollHotkey, "scroll_capture", setScrollCaptureHotkey);
+  bindCaptureHotkey(delayedHotkey, "delayed_capture", setDelayedCaptureHotkey);
   element("set-color-hotkey-apply").addEventListener("click", () => {
     const value = colorHotkey.value.trim();
     if (!value?.includes("+")) {
@@ -445,6 +465,7 @@ export function createSettingsController(options: SettingsControllerOptions) {
           show_screenshot: "Alt+S",
           copy_color: "Alt+C",
           scroll_capture: "Alt+Shift+S",
+          delayed_capture: "Alt+Shift+D",
         }),
         copy_color: value,
       },
@@ -453,28 +474,6 @@ export function createSettingsController(options: SettingsControllerOptions) {
         options.toast(options.translate("toast.colorHotkeySet", { key: value }), "success");
     });
   });
-  element("set-scroll-hotkey-apply").addEventListener("click", () => {
-    const value = scrollHotkey.value.trim();
-    if (!value.includes("+")) {
-      options.toast(options.translate("toast.hotkeyEmpty"));
-      return;
-    }
-    void setScrollCaptureHotkey(value)
-      .then(() => {
-        const current = options.getConfig();
-        if (current)
-          options.setCurrentConfig({
-            ...current,
-            hotkeys: { ...current.hotkeys, scroll_capture: value },
-          });
-        void options.refreshActiveHotkeys();
-        options.toast(options.translate("toast.hotkeySet", { key: value }), "success");
-      })
-      .catch((error) =>
-        options.toast(options.translate("toast.hotkeyFailed", { msg: String(error) }), "error"),
-      );
-  });
-
   return {
     open,
     selectTab,

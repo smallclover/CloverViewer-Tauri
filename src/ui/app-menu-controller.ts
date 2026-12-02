@@ -1,19 +1,14 @@
 interface MenuState {
   edit: boolean;
-  screenshotHotkey: string;
-  scrollHotkey: string;
+  hotkeys: { screenshot: string; scroll: string; delayed: string };
 }
 
 export type AppMenuAction =
   | "open-image"
   | "screenshot"
   | "scroll-screenshot"
-  | "capture-delay-3"
-  | "capture-delay-5"
-  | "capture-delay-10"
+  | "capture-delay"
   | "capture-last-region"
-  | "capture-cancel-delay"
-  | "capture-settings"
   | "shortcuts"
   | "update";
 
@@ -22,6 +17,7 @@ interface MenuItem {
   action?: AppMenuAction;
   existing?: string;
   shortcut?: string;
+  hotkey?: keyof MenuState["hotkeys"];
   enabled?: (state: MenuState) => boolean;
 }
 type MenuEntry = MenuItem | "separator";
@@ -47,15 +43,10 @@ const MENUS: { key: string; items: MenuEntry[] }[] = [
   {
     key: "menu.capture",
     items: [
-      { key: "pet.menu.screenshot", action: "screenshot" },
-      { key: "pet.menu.scrollScreenshot", action: "scroll-screenshot" },
-      { key: "capture.delay3", action: "capture-delay-3" },
-      { key: "capture.delay5", action: "capture-delay-5" },
-      { key: "capture.delay10", action: "capture-delay-10" },
+      { key: "pet.menu.screenshot", action: "screenshot", hotkey: "screenshot" },
+      { key: "pet.menu.scrollScreenshot", action: "scroll-screenshot", hotkey: "scroll" },
       { key: "capture.lastRegion", action: "capture-last-region" },
-      { key: "capture.cancelDelay", action: "capture-cancel-delay" },
-      "separator",
-      { key: "menu.captureSettings", action: "capture-settings", enabled: browsing },
+      { key: "capture.delay", action: "capture-delay", hotkey: "delayed" },
     ],
   },
   {
@@ -93,9 +84,7 @@ export function createAppMenuController(options: AppMenuOptions) {
       label.textContent = options.translate(item.key);
       node.disabled = item.enabled ? !item.enabled(state) : false;
       if (shortcut)
-        shortcut.textContent =
-          item.shortcut ??
-          (item.action === "screenshot" ? state.screenshotHotkey : state.scrollHotkey);
+        shortcut.textContent = item.hotkey ? state.hotkeys[item.hotkey] : (item.shortcut ?? "");
     }
   };
   for (const menu of MENUS) {
@@ -125,7 +114,7 @@ export function createAppMenuController(options: AppMenuOptions) {
       label.dataset.i18n = item.key;
       node.append(label);
       let shortcut: HTMLElement | undefined;
-      if (item.shortcut || item.action === "screenshot" || item.action === "scroll-screenshot") {
+      if (item.shortcut || item.hotkey) {
         shortcut = document.createElement("kbd");
         node.append(shortcut);
       }

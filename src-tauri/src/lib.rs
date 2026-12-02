@@ -122,8 +122,7 @@ fn request_app_exit(app: &AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let config = config::load_config();
-    let hotkey_show_screenshot = config.hotkeys.show_screenshot.clone();
-    let hotkey_scroll_capture = config.hotkeys.scroll_capture.clone();
+    let startup_hotkeys = config.hotkeys.clone();
     let startup_pos = config.window_pos;
     let startup_size = config.window_size;
     let launch_on_startup = config.launch_on_startup;
@@ -164,6 +163,7 @@ pub fn run() {
             window_decoration::initialize_window_decoration,
             window_decoration::window_shell_capture_ready,
             tray_menu::start_capture,
+            capture_actions::start_delayed_capture,
             commands::set_desktop_pet_enabled,
             commands::set_desktop_pet_scale,
             commands::get_desktop_pet_cursor_position,
@@ -173,6 +173,7 @@ pub fn run() {
             commands::set_launch_on_startup,
             commands::set_show_screenshot_hotkey,
             commands::set_scroll_capture_hotkey,
+            commands::set_delayed_capture_hotkey,
             commands::list_images,
             commands::inspect_image_path,
             commands::read_image_data,
@@ -277,11 +278,7 @@ pub fn run() {
                 ui_scale::apply(&win);
             }
 
-            hotkeys::register_startup(
-                app.handle(),
-                &hotkey_show_screenshot,
-                &hotkey_scroll_capture,
-            );
+            hotkeys::register_startup(app.handle(), &startup_hotkeys);
 
             tray_menu::create(app)?;
             window_decoration::start_tracking(app.handle().clone());

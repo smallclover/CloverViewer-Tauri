@@ -14,7 +14,7 @@ import {
   takeScrollStartMode,
 } from "./api";
 import { applyI18n, setLang, t } from "./i18n";
-import { createAnnotationSizes, sizeKind } from "./image-editor/annotation-style";
+import { createAnnotationSizes } from "./image-editor/annotation-style";
 import { createFrameUpdate } from "./image-editor/frame-update";
 import { createMosaicCursor } from "./image-editor/mosaic-cursor";
 import { createEditorInputController } from "./screenshot/editor-input";
@@ -121,48 +121,18 @@ const lanSharePanel = createLanSharePanel({
 // 工具栏
 const toolbarUi = createToolbar({
   uiLayer,
-  color: editorSession.color,
-  getSize: () => sizes[sizeKind(editorSession.tool)],
   getTool: () => editorSession.tool,
   onToolChange: setTool,
   onOcr: () => void runOcr(),
-  onReselect: () => {
-    textInputUi.commit();
-    editorSession.reset();
-    screenshotBeauty.reset();
-    setTool(null);
-    render();
-  },
-  onCancel: () => void closeScreenshot(),
   onExport: (action) => void exportImage(action),
-  onShare: () => void shareImage(),
-  onBeautify: () => void screenshotBeauty.open(),
-  onColorChange: (next) => {
-    editorSession.color = next;
-    toolbarUi.syncColor(editorSession.color);
-  },
-  onSizeChange: (next) => {
-    sizes[sizeKind(editorSession.tool)] = next;
-    editorSession.strokeWidth = sizes.strokeWidth;
-    toolbarUi.syncSize();
-    mosaicCursor?.refresh();
-  },
 });
-const { toolbar, toolBtns } = toolbarUi;
-
-function closePopups() {
-  editorUi.closePopups();
-}
+const { toolbar } = toolbarUi;
 
 function setTool(t: Tool | null) {
   textInputUi.commit();
   editorSession.tool = t;
-  toolbarUi.syncSize();
-  for (const [k, button] of toolBtns) button.classList.toggle("active", k === t);
-  if (t !== null) {
-    editorSession.selectedIndex = null;
-    closePopups();
-  }
+  toolbarUi.syncTool(t);
+  if (t !== null) editorSession.selectedIndex = null;
   render();
 }
 
@@ -206,7 +176,6 @@ editorUi = createEditorUiController({
   toCssBox,
   rootBox: rootBoxCss,
   monitorBox: monitorBoxCss,
-  getColor: () => editorSession.color,
   getCopyColorHotkey: () => copyColorHotkey,
   getMagnifierActive: () => magnifierActive,
 });
@@ -343,7 +312,6 @@ screenshotActions = createScreenshotActionController({
 });
 
 function render() {
-  toolbarUi.syncBeauty(editorSession.beauty.enabled);
   const input = editorInput?.getFrameState();
   mosaicCursor?.update(input?.overUI ? null : (input?.lastMousePos ?? null));
   editorRenderer.setVisible(!scrollActive());
@@ -504,10 +472,6 @@ async function exportImage(action: ScreenshotExportAction) {
   await screenshotActions.exportImage(action);
 }
 
-async function shareImage() {
-  await screenshotActions.shareImage();
-}
-
 // OCR 识别：识别选区文字，并在查看器中打开同一张图
 async function runOcr() {
   await screenshotActions.runOcr();
@@ -575,7 +539,6 @@ scrollController = createScrollCaptureController({
   toolbar,
   helpBox,
   hideFloatingPanels,
-  closePopups,
   getSelection: () => editorSession.selection,
   getBounds: () => ({ minX, minY }),
   experimentalAutoScrollEnabled: () => experimentalAutoScrollEnabled,
@@ -620,7 +583,6 @@ function enterScrollArm() {
   editorSession.selection = null;
   editorSession.selectedIndex = null;
   setTool(null);
-  closePopups();
   // 防御性清理：万一还有未提交的文字标注处于编辑态（正常路径由 blur 提交），
   // 进入新会话时不该把它带进来。
   textInput.classList.remove("editing");
@@ -752,7 +714,7 @@ function resetScreenshotSession() {
   });
   editorSession.reset();
   screenshotBeauty.reset();
-  for (const button of toolBtns.values()) button.classList.toggle("active", false);
+  toolbarUi.syncTool(null);
   textInput.classList.remove("editing");
   lanSharePanel.hide();
   releaseScreenshotScreens(screens);
@@ -838,10 +800,7 @@ async function refreshConfig() {
       copyColorHotkey = hotkey;
     },
     applyTheme,
-    applyI18n: () => {
-      applyI18n(document);
-      toolbarUi.syncSize();
-    },
+    applyI18n: () => applyI18n(document),
     updateHelp: updateHelpBox,
   });
 }

@@ -12,14 +12,13 @@ interface CssBox {
 
 interface EditorUiControllerOptions {
   root: HTMLElement;
-  toolbarUi: ToolbarUi;
+  toolbarUi: Pick<ToolbarUi, "toolbar">;
   helpPanel: HelpPanel;
   getSelection: () => Rect | null;
   getAnchor: () => Pt | null;
   toCssBox: (rect: Rect) => CssBox;
   rootBox: () => CssBox;
   monitorBox: (anchor: Rect | null) => CssBox;
-  getColor: () => string;
   getCopyColorHotkey: () => string;
   getMagnifierActive: () => boolean;
 }
@@ -27,8 +26,7 @@ interface EditorUiControllerOptions {
 /** 统一调度编辑器专用的浮动 UI；画布渲染与编辑器状态都在其外。 */
 export function createEditorUiController(options: EditorUiControllerOptions) {
   const { toolbarUi, helpPanel } = options;
-  const { toolbar, colorBtn, widthBtn, colorPopup, widthPopup } = toolbarUi;
-  const closePopups = () => toolbarUi.closePopups();
+  const { toolbar } = toolbarUi;
   const currentMonitor = () => {
     const selection = options.getSelection();
     const anchor = options.getAnchor();
@@ -98,7 +96,6 @@ export function createEditorUiController(options: EditorUiControllerOptions) {
     )
       return;
     lastLayout = layout;
-    closePopups();
     if (selection) {
       toolbar.style.display = "flex";
       toolbar.style.maxWidth = `${Math.max(1, monitor.w - 16)}px`;
@@ -122,51 +119,5 @@ export function createEditorUiController(options: EditorUiControllerOptions) {
   observer.observe(helpPanel.element);
   observer.observe(options.root);
 
-  const openPopup = (button: HTMLElement, popup: HTMLElement, offset: number) => {
-    const open = popup.classList.contains("open");
-    closePopups();
-    if (open) return;
-    const monitor = currentMonitor();
-    popup.style.maxWidth = `${Math.max(1, monitor.w - 16)}px`;
-    popup.style.maxHeight = `${Math.max(1, monitor.h - 16)}px`;
-    popup.style.overflow = "auto";
-    popup.classList.add("open");
-    const buttonRect = button.getBoundingClientRect();
-    const rootRect = options.root.getBoundingClientRect();
-    const point = placeSelectionOverlay(
-      {
-        x: buttonRect.left - rootRect.left - offset,
-        y: buttonRect.top - rootRect.top,
-        w: buttonRect.width,
-        h: buttonRect.height,
-      },
-      monitor,
-      { w: popup.offsetWidth, h: popup.offsetHeight },
-      "start",
-    );
-    popup.style.left = `${point.x}px`;
-    popup.style.top = `${point.y}px`;
-  };
-  colorBtn.addEventListener("click", (event) => {
-    event.stopPropagation();
-    toolbarUi.syncColor(options.getColor());
-    openPopup(colorBtn, colorPopup, 80);
-  });
-  widthBtn.addEventListener("click", (event) => {
-    event.stopPropagation();
-    openPopup(widthBtn, widthPopup, 40);
-  });
-  window.addEventListener("mousedown", (event) => {
-    const target = event.target as Node;
-    if (
-      colorPopup.contains(target) ||
-      widthPopup.contains(target) ||
-      colorBtn.contains(target) ||
-      widthBtn.contains(target)
-    )
-      return;
-    closePopups();
-  });
-
-  return { closePopups, updateHelp, sync };
+  return { updateHelp, sync };
 }

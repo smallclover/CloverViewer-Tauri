@@ -16,7 +16,6 @@ interface ScrollCaptureControllerOptions {
   toolbar: HTMLElement;
   helpBox: HTMLElement;
   hideFloatingPanels: () => void;
-  closePopups: () => void;
   getSelection: () => Rect | null;
   getBounds: () => { minX: number; minY: number };
   experimentalAutoScrollEnabled: () => boolean;
@@ -64,7 +63,6 @@ export function createScrollCaptureController(options: ScrollCaptureControllerOp
     options.toolbar.style.display = inScroll || !selection ? "none" : "flex";
     if (inScroll) {
       options.helpBox.style.display = "none";
-      options.closePopups();
       options.hideFloatingPanels();
     } else options.helpBox.style.display = "";
 

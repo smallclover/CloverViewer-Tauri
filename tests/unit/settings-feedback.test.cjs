@@ -8,14 +8,18 @@ function fixture(api = {}, options = {}, dialog = {}) {
   let config = {
     language: "Zh", theme: "dark", ui_scale: 100, zoom_sensitivity: 1,
     image_preview_strip_enabled: true, magnifier_enabled: true,
+    capture_delay_seconds: 5,
     desktop_pet_scale: 100, launch_on_startup: false,
-    hotkeys: { show_screenshot: "Alt+S", copy_color: "Alt+C", scroll_capture: "Alt+Shift+S" },
+    hotkeys: {
+      show_screenshot: "Alt+S", copy_color: "Alt+C",
+      scroll_capture: "Alt+Shift+S", delayed_capture: "Alt+Shift+D",
+    },
   };
   const element = id => {
     if (!elements.has(id)) {
       const handlers = new Map();
       elements.set(id, {
-        value: "", dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+        id, value: "", dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
         setAttribute() {}, addEventListener: (name, handler) => handlers.set(name, handler),
         fire: name => handlers.get(name)?.({}),
       });
@@ -102,6 +106,11 @@ test("a late default-directory lookup cannot replace or copy a newly chosen dest
 
 test("ordinary settings save quietly and sliders persist only the released value", async () => {
   const f = fixture();
+  assert.equal(f.element("set-capture-delay").value, "5");
+  f.element("set-capture-delay").value = "10";
+  f.element("set-capture-delay").fire("change");
+  await flush();
+  assert.equal(f.config().capture_delay_seconds, 10);
   f.element("set-theme").value = "light";
   f.element("set-theme").fire("change");
   await flush();
@@ -136,15 +145,22 @@ test("ordinary settings save quietly and sliders persist only the released value
 });
 
 test("explicit hotkey apply and cache cleanup keep their result feedback", async () => {
-  const f = fixture();
+  const applied = [];
+  const f = fixture({ setDelayedCaptureHotkey: async value => { applied.push(value); } });
+  assert.equal(f.element("set-delayed-hotkey").value, "Alt+Shift+D");
   f.element("set-hotkey-apply").fire("click");
   f.element("set-scroll-hotkey-apply").fire("click");
   f.element("set-color-hotkey-apply").fire("click");
   await flush();
+  f.element("set-delayed-hotkey").value = "Ctrl+Alt+D";
+  f.element("set-delayed-hotkey-apply").fire("click");
+  await flush();
+  assert.deepEqual(applied, ["Ctrl+Alt+D"]);
+  assert.equal(f.config().hotkeys.delayed_capture, "Ctrl+Alt+D");
   f.element("clear-cache").fire("click");
   await flush();
   assert.deepEqual(f.notices.map(notice => notice.message), [
-    "toast.hotkeySet", "toast.hotkeySet", "toast.colorHotkeySet", "toast.cacheCleared",
+    "toast.hotkeySet", "toast.hotkeySet", "toast.colorHotkeySet", "toast.hotkeySet", "toast.cacheCleared",
   ]);
   assert.ok(f.notices.every(notice => notice.kind === "success"));
 });

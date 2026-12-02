@@ -87,4 +87,4 @@ OCR 已拆分为 `ocr.rs`（命令路由与系统引擎）及 `ocr/processing.rs
 
 OCR 行/块排序、选择和复制放在 `src/ocr/`；侧栏行编辑、原图覆盖层和宽度调整放在 `src/viewer/ocr/`，由 `image-ocr-controller.ts` 统一编排。Rust 结果模型放在 `ocr/result.rs`，不把几何交互或文本编辑塞回页面入口。各新增业务文件均控制在 500 有效代码行以内。
 
-Windows 无边框窗口的 Alt 空菜单保护独立在 `window_keyboard.rs`；截图工具栏与弹层定位沿用 `editor-ui-controller.ts`、`coordinates.ts` 和共用 `overlay-layout.ts`。
+Windows 无边框窗口的 Alt 空菜单保护独立在 `window_keyboard.rs`；截图工具栏定位沿用 `editor-ui-controller.ts`、`coordinates.ts` 和共用 `overlay-layout.ts`。

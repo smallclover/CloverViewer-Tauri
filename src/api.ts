@@ -22,11 +22,13 @@ export interface HotkeysConfig {
   copy_color: string;
   /** 滚动截图专属热键：按下直接进「滚动截图待框选」态（默认 Alt+Shift+S） */
   scroll_capture: string;
+  delayed_capture: string;
 }
 
 export type WindowDecoration = "off" | "lean" | "peek";
 export type OcrEngine = "system" | "paddle";
 export type OcrLanguage = "auto" | "zh" | "en" | "ja";
+export type CaptureDelaySeconds = 3 | 5 | 10;
 
 export interface AppConfig {
   language: "Zh" | "En" | "Ja";
@@ -47,6 +49,7 @@ export interface AppConfig {
   selection_border_style: "solid" | "dashed";
   /** 默认关闭；开启后滚动截图面板才显示“自动滚动（试验）”。 */
   experimental_auto_scroll: boolean;
+  capture_delay_seconds: CaptureDelaySeconds;
   screenshot_hides_main_window: boolean;
   /** null keeps the default Desktop destination. Shared by normal and scrolling captures. */
   screenshot_save_directory: string | null;
@@ -200,15 +203,17 @@ export interface ActiveHotkeys {
   /** 实际生效组合的界面写法（如 Alt+S、Alt+Shift+S）；未注册时为 null。 */
   show_screenshot: string | null;
   scroll_capture: string | null;
+  delayed_capture: string | null;
 }
 export const getActiveHotkeys = () => invoke<ActiveHotkeys>("get_active_hotkeys");
 
 /** 顶部菜单与托盘共用原有截图入口。 */
 export const startCapture = (
   scroll = false,
-  delaySeconds: 0 | 3 | 5 | 10 = 0,
+  delaySeconds: 0 | CaptureDelaySeconds = 0,
   repeatLastRegion = false,
 ) => invoke<void>("start_capture", { scroll, delaySeconds, repeatLastRegion });
+export const startDelayedCapture = () => invoke<void>("start_delayed_capture");
 export interface CaptureCountdown {
   revision: number;
   remaining_seconds: number | null;
@@ -297,6 +302,8 @@ export const setShowScreenshotHotkey = (hotkey: string) =>
 
 export const setScrollCaptureHotkey = (hotkey: string) =>
   invoke<void>("set_scroll_capture_hotkey", { hotkey });
+export const setDelayedCaptureHotkey = (hotkey: string) =>
+  invoke<void>("set_delayed_capture_hotkey", { hotkey });
 
 export const listImages = (dir: string) => invoke<ImageEntry[]>("list_images", { dir });
 export const inspectImagePath = (path: string) =>

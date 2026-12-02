@@ -96,10 +96,16 @@ pub struct HotkeysConfig {
     /// 用 `#[serde(default)]` 兜底，保证 config.json 向后兼容。
     #[serde(default = "default_scroll_hotkey")]
     pub scroll_capture: String,
+    #[serde(default = "default_delayed_hotkey")]
+    pub delayed_capture: String,
 }
 
 fn default_scroll_hotkey() -> String {
     "Alt+Shift+S".to_string()
+}
+
+fn default_delayed_hotkey() -> String {
+    "Alt+Shift+D".to_string()
 }
 
 impl Default for HotkeysConfig {
@@ -108,6 +114,7 @@ impl Default for HotkeysConfig {
             show_screenshot: "Alt+S".to_string(),
             copy_color: "Alt+C".to_string(),
             scroll_capture: default_scroll_hotkey(),
+            delayed_capture: default_delayed_hotkey(),
         }
     }
 }
@@ -187,6 +194,8 @@ pub struct Config {
     /// 仅由用户在设置中明确启用后才暴露入口。
     #[serde(default)]
     pub experimental_auto_scroll: bool,
+    #[serde(default = "default_capture_delay_seconds")]
+    pub capture_delay_seconds: u64,
     #[serde(default)]
     pub screenshot_hides_main_window: bool,
     /// None keeps the Desktop destination used by older versions.
@@ -222,6 +231,10 @@ pub struct Config {
     pub window_pos: Option<(f32, f32)>,
     #[serde(default)]
     pub window_size: Option<(f32, f32)>,
+}
+
+fn default_capture_delay_seconds() -> u64 {
+    5
 }
 
 fn default_zoom_sensitivity() -> f32 {
@@ -283,6 +296,7 @@ impl Default for Config {
             selection_border_color: default_selection_border_color(),
             selection_border_style: SelectionBorderStyle::default(),
             experimental_auto_scroll: false,
+            capture_delay_seconds: default_capture_delay_seconds(),
             screenshot_hides_main_window: false,
             screenshot_save_directory: None,
             desktop_pet_enabled: false,
@@ -360,6 +374,7 @@ impl Config {
         next.desktop_pet_scale = self.desktop_pet_scale;
         next.hotkeys.show_screenshot = self.hotkeys.show_screenshot.clone();
         next.hotkeys.scroll_capture = self.hotkeys.scroll_capture.clone();
+        next.hotkeys.delayed_capture = self.hotkeys.delayed_capture.clone();
         next.launch_on_startup = self.launch_on_startup;
         *self = next;
     }
@@ -444,6 +459,31 @@ mod tests {
     }
 
     #[test]
+    fn capture_delay_defaults_to_five_and_preserves_the_saved_preference() {
+        let old: Config = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.capture_delay_seconds, 5);
+        assert_eq!(Config::default().capture_delay_seconds, 5);
+        let saved: Config = serde_json::from_str(r#"{"capture_delay_seconds":10}"#).unwrap();
+        let mut current = Config::default();
+        current.apply_preferences(saved);
+        let json = serde_json::to_string(&current).unwrap();
+        let restored: Config = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored.capture_delay_seconds, 10);
+    }
+
+    #[test]
+    fn existing_hotkeys_keep_their_values_and_get_a_delayed_capture_default() {
+        let config: Config = serde_json::from_str(
+            r#"{"hotkeys":{"show_screenshot":"Alt+Q","copy_color":"Alt+C","scroll_capture":"Alt+Shift+Q"}}"#,
+        )
+        .unwrap();
+        assert_eq!(config.hotkeys.show_screenshot, "Alt+Q");
+        assert_eq!(config.hotkeys.copy_color, "Alt+C");
+        assert_eq!(config.hotkeys.scroll_capture, "Alt+Shift+Q");
+        assert_eq!(config.hotkeys.delayed_capture, "Alt+Shift+D");
+    }
+
+    #[test]
     fn stale_preferences_preserve_latest_backend_owned_values() {
         let store = ConfigStore::new(Config::default());
         let mut stale = (*store.snapshot()).clone();
@@ -458,6 +498,7 @@ mod tests {
                     config.desktop_pet_scale = 150;
                     config.hotkeys.show_screenshot = "Alt+A".into();
                     config.hotkeys.scroll_capture = "Alt+B".into();
+                    config.hotkeys.delayed_capture = "Alt+D".into();
                     config.launch_on_startup = true;
                 },
                 |_| Ok(()),
@@ -472,6 +513,7 @@ mod tests {
         assert_eq!(saved.desktop_pet_scale, 150);
         assert_eq!(saved.hotkeys.show_screenshot, "Alt+A");
         assert_eq!(saved.hotkeys.scroll_capture, "Alt+B");
+        assert_eq!(saved.hotkeys.delayed_capture, "Alt+D");
         assert!(saved.launch_on_startup);
         assert_eq!(saved.ui_scale, 125);
         assert_eq!(saved.hotkeys.copy_color, "Alt+V");

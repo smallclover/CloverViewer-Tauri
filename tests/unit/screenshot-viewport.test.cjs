@@ -42,12 +42,12 @@ test("screenshot toolbar layout stays cached while the cursor moves on the same 
     window: { addEventListener() {} },
   });
   const ui = exports.createEditorUiController({ root: element(),
-    toolbarUi: { toolbar, colorBtn: element(), widthBtn: element(), closePopups() {} },
+    toolbarUi: { toolbar },
     helpPanel: { element: help, sync() {} },
     getSelection: () => selection, getAnchor: () => anchor, toCssBox: value => value,
     rootBox: () => ({ x: 0, y: 0, w: 1920, h: 1080 }),
     monitorBox: region => ({ x: region.x + region.w/2 >= 1920 ? 1920 : 0, y: 0, w: 1920, h: 1080 }),
-    getColor: () => "#f00", getCopyColorHotkey: () => "Alt+C", getMagnifierActive: () => true,
+    getCopyColorHotkey: () => "Alt+C", getMagnifierActive: () => true,
   });
   ui.sync(); const initialReads = layoutReads;
   for (let index = 0; index < 1000; index++) { anchor = { x: index, y: 100 }; ui.sync(); }

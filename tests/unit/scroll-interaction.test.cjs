@@ -112,7 +112,7 @@ function controllerFixture() {
   const hud=tree(),panel=tree();panel.manual.checked=true;
   hud.primaryMetric={label:node(),value:node()};hud.secondaryMetric={label:node(),value:node()};
   const controller=createScrollCaptureController({session,panel,hud,root:node(),toolbar:node(),helpBox:node(),
-    hideFloatingPanels(){},closePopups(){},getSelection:()=>({x:0,y:0,w:300,h:500}),getBounds:()=>({minX:0,minY:0}),
+    hideFloatingPanels(){},getSelection:()=>({x:0,y:0,w:300,h:500}),getBounds:()=>({minX:0,minY:0}),
     experimentalAutoScrollEnabled:()=>true,translate:key=>key,render(){},position(){},showNotice(){},closeScreenshot:async()=>{},
   });
   return {session,controller,hud,resume:()=>resume(),starts:()=>starts,stops:()=>stops};

@@ -59,7 +59,7 @@ import {
   startImageLanShare,
   stopLanShare,
   startCapture,
-  cancelCaptureCountdown,
+  startDelayedCapture,
 } from "./api";
 
 // ---------- 状态 ----------
@@ -828,17 +828,21 @@ window.addEventListener("keydown", (event) => {
   if (pageNavigation.back()) event.preventDefault();
 });
 
+const getCaptureHotkeys = () => ({
+  screenshot: activeHotkeys
+    ? (activeHotkeys.show_screenshot ?? "—")
+    : (config?.hotkeys.show_screenshot ?? "Alt+S"),
+  scroll: activeHotkeys
+    ? (activeHotkeys.scroll_capture ?? "—")
+    : (config?.hotkeys.scroll_capture ?? "Alt+Shift+S"),
+  delayed: activeHotkeys
+    ? (activeHotkeys.delayed_capture ?? "—")
+    : (config?.hotkeys.delayed_capture ?? "Alt+Shift+D"),
+});
 const shortcuts = createShortcutDialog({
   translate: t,
   onOpen: () => appMenu?.close(),
-  getHotkeys: () => ({
-    screenshot: activeHotkeys
-      ? (activeHotkeys.show_screenshot ?? "—")
-      : (config?.hotkeys.show_screenshot ?? "Alt+S"),
-    scroll: activeHotkeys
-      ? (activeHotkeys.scroll_capture ?? "—")
-      : (config?.hotkeys.scroll_capture ?? "Alt+Shift+S"),
-  }),
+  getHotkeys: getCaptureHotkeys,
 });
 const openSettingsTab = (tab: string) => {
   pageNavigation.showSettings();
@@ -849,12 +853,7 @@ appMenu = createAppMenuController({
   translate: t,
   getState: () => ({
     edit: imageEditor.isOpen() || imageEditor.isOpening(),
-    screenshotHotkey: activeHotkeys
-      ? (activeHotkeys.show_screenshot ?? "—")
-      : (config?.hotkeys.show_screenshot ?? "Alt+S"),
-    scrollHotkey: activeHotkeys
-      ? (activeHotkeys.scroll_capture ?? "—")
-      : (config?.hotkeys.scroll_capture ?? "Alt+Shift+S"),
+    hotkeys: getCaptureHotkeys(),
   }),
   run: async (action) => {
     switch (action) {
@@ -873,25 +872,14 @@ appMenu = createAppMenuController({
         );
         await startCapture(true);
         break;
-      case "capture-settings":
-        openSettingsTab("capture");
-        break;
-      case "capture-delay-3":
-      case "capture-delay-5":
-      case "capture-delay-10":
-        await startCapture(
-          false,
-          action === "capture-delay-3" ? 3 : action === "capture-delay-5" ? 5 : 10,
-        );
+      case "capture-delay":
+        await startDelayedCapture();
         break;
       case "capture-last-region":
         await new Promise<void>((resolve) =>
           requestAnimationFrame(() => window.setTimeout(resolve, 0)),
         );
         await startCapture(false, 0, true);
-        break;
-      case "capture-cancel-delay":
-        await cancelCaptureCountdown();
         break;
       case "shortcuts":
         shortcuts.open();

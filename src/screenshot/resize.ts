@@ -41,43 +41,17 @@ export function resizeShape(
     start = { x: Math.min(opposite.x, point.x), y: Math.min(opposite.y, point.y) };
     end = { x: Math.max(opposite.x, point.x), y: Math.max(opposite.y, point.y) };
   } else {
-    switch (handle) {
-      case 0:
-        start = point;
-        end = origin.end;
-        break;
-      case 1:
-        start = { x: origin.start.x, y: point.y };
-        end = { x: point.x, y: origin.end.y };
-        break;
-      case 2:
-        start = origin.start;
-        end = point;
-        break;
-      case 3:
-        start = { x: point.x, y: origin.start.y };
-        end = { x: origin.end.x, y: point.y };
-        break;
-      case 4:
-        start = { x: origin.start.x, y: point.y };
-        end = origin.end;
-        break;
-      case 5:
-        start = origin.start;
-        end = { x: point.x, y: origin.end.y };
-        break;
-      case 6:
-        start = origin.start;
-        end = { x: origin.end.x, y: point.y };
-        break;
-      case 7:
-        start = { x: point.x, y: origin.start.y };
-        end = origin.end;
-        break;
-      default:
-        start = origin.start;
-        end = origin.end;
-    }
+    // 标注可能从任意方向画出，先换算成四条边，再只移动手柄对应的边。
+    let left = Math.min(origin.start.x, origin.end.x);
+    let right = Math.max(origin.start.x, origin.end.x);
+    let top = Math.min(origin.start.y, origin.end.y);
+    let bottom = Math.max(origin.start.y, origin.end.y);
+    if (handle === 0 || handle === 3 || handle === 5) left = point.x;
+    if (handle === 1 || handle === 2 || handle === 7) right = point.x;
+    if (handle === 0 || handle === 1 || handle === 4) top = point.y;
+    if (handle === 2 || handle === 3 || handle === 6) bottom = point.y;
+    start = { x: Math.min(left, right), y: Math.min(top, bottom) };
+    end = { x: Math.max(left, right), y: Math.max(top, bottom) };
   }
 
   const width = Math.abs(end.x - start.x);
@@ -96,4 +70,28 @@ export function resizeShape(
     }
   }
   return { ...shape, start, end, fontSize };
+}
+
+const RESIZE_CURSORS = [
+  "nwse-resize",
+  "nesw-resize",
+  "nwse-resize",
+  "nesw-resize",
+  "ns-resize",
+  "ew-resize",
+  "ns-resize",
+  "ew-resize",
+];
+
+/** 手柄对应的系统调整大小光标；箭头端点按线段方向取最接近的一档。 */
+export function resizeCursor(shape: Shape, handle: number): string {
+  if (shape.tool === "arrow") {
+    const radians = Math.atan2(shape.end.y - shape.start.y, shape.end.x - shape.start.x);
+    const angle = ((((radians * 180) / Math.PI) % 180) + 180) % 180;
+    if (angle < 22.5 || angle >= 157.5) return "ew-resize";
+    if (angle < 67.5) return "nwse-resize";
+    if (angle < 112.5) return "ns-resize";
+    return "nesw-resize";
+  }
+  return RESIZE_CURSORS[handle] ?? "move";
 }

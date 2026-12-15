@@ -8,7 +8,7 @@ import {
   type Tool,
   translateShape,
 } from "./geometry";
-import { type ResizeOrigin, resizeShape } from "./resize";
+import { type ResizeOrigin, resizeCursor, resizeShape } from "./resize";
 import { screenshotPoint } from "./coordinates";
 import { createNumberAnnotation } from "../image-editor/number-annotation";
 
@@ -151,19 +151,23 @@ export function createEditorInputController(options: EditorInputOptions) {
     // 该事件让组合根继续拥有撤销历史。
     options.onCheckpoint?.(snapshot);
   };
+  const setCursor = (cursor: string) => {
+    if (options.canvas.style.cursor !== cursor) options.canvas.style.cursor = cursor;
+  };
+  const isPaintingOverlay = () =>
+    ["mosaic", "number", "highlight", "redact"].includes(options.getTool() ?? "");
 
   function onMouseDown(event: MouseEvent) {
     if (options.isScrollActive() || event.button !== 0 || options.isTextEditing()) return;
     cancelWindowQuery();
     const point = physPos(event);
-    const paintingOverlay = ["mosaic", "number", "highlight", "redact"].includes(
-      options.getTool() ?? "",
-    );
+    const paintingOverlay = isPaintingOverlay();
     const handle = paintingOverlay ? null : options.hitHandle(point);
     if (handle) {
       dragMode = "resize";
       resizeHandle = handle.handle;
       const shape = options.getShapes()[handle.index];
+      setCursor(resizeCursor(shape, handle.handle));
       resizeOrig = {
         start: { ...shape.start },
         end: { ...shape.end },
@@ -177,6 +181,7 @@ export function createEditorInputController(options: EditorInputOptions) {
     if (hit !== null) {
       options.setSelectedIndex(hit);
       dragMode = "move";
+      setCursor("move");
       moveStart = point;
       moveOrigShape = cloneShape(options.getShapes()[hit]);
       moveHistorySnapshot = options.getShapes().map(cloneShape);
@@ -278,6 +283,7 @@ export function createEditorInputController(options: EditorInputOptions) {
         options.minShapeSize,
       );
       if (resized) options.getShapes()[selectedIndex] = resized;
+      setCursor(resizeCursor(options.getShapes()[selectedIndex], resizeHandle));
       options.render();
       return true;
     }
@@ -305,7 +311,7 @@ export function createEditorInputController(options: EditorInputOptions) {
   function onMouseMove(event: MouseEvent) {
     if (options.isScrollActive()) {
       cancelWindowQuery();
-      if (options.canvas.style.cursor !== "default") options.canvas.style.cursor = "default";
+      setCursor("default");
       return;
     }
     const point = physPos(event);
@@ -314,7 +320,7 @@ export function createEditorInputController(options: EditorInputOptions) {
     overUI = !!element && !!(element as HTMLElement).closest?.(".ui-interactive, #text-input");
     if (overUI) {
       cancelWindowQuery();
-      if (options.canvas.style.cursor !== "default") options.canvas.style.cursor = "default";
+      setCursor("default");
       if (hoverWin && dragMode !== "pending-win") {
         hoverWin = null;
       }
@@ -356,9 +362,14 @@ export function createEditorInputController(options: EditorInputOptions) {
       options.render();
       return;
     }
-    const hit = ["mosaic", "number", "highlight", "redact"].includes(options.getTool() ?? "")
-      ? null
-      : options.hitTestShapes(point);
+    const paintingOverlay = isPaintingOverlay();
+    const handle = paintingOverlay ? null : options.hitHandle(point);
+    if (handle) {
+      setCursor(resizeCursor(options.getShapes()[handle.index], handle.handle));
+      options.render();
+      return;
+    }
+    const hit = paintingOverlay ? null : options.hitTestShapes(point);
     const cursor =
       hit !== null
         ? "move"
@@ -369,7 +380,7 @@ export function createEditorInputController(options: EditorInputOptions) {
             : pointInSelection(point)
               ? "move"
               : "not-allowed";
-    if (options.canvas.style.cursor !== cursor) options.canvas.style.cursor = cursor;
+    setCursor(cursor);
     options.render();
   }
 
